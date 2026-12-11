@@ -1,0 +1,250 @@
+import { NextResponse } from 'next/server';
+import {
+  COMPANY_SELECT, canEditCompany, companyRuntime as rt, forbid, initialsOf, publicCompany, requireCompanyUser,
+  validateCompany, type CompanyInput,
+} from '@/app/lib/companies/store';
+
+const PRIMARY_KEY = 'primary_company_id';
+
+/** Primary company: the one chosen by the admin (saved in app_settings), else the oldest company. */
+async function primaryCompanyId() {
+  const saved = await rt.DB.prepare(
+    'SELECT c.id FROM app_settings s JOIN companies c ON c.id = CAST(s.value AS INTEGER) WHERE s.key = ?',
+  ).bind(PRIMARY_KEY).first<{ id: number }>().catch(() => null);
+  if (saved?.id) return Number(saved.id);
+  const row = await rt.DB.prepare('SELECT MIN(id) AS id FROM companies').first<{ id: number | null }>();
+  return row?.id ?? null;
+}
+
+async function setPrimary(id: number) {
+  await rt.DB.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .bind(PRIMARY_KEY, String(id)).run();
+}
+
+/** GET /api/companies — super admins see all companies; everyone else sees only their own. */
+export async function GET(request: Request) {
+  const guard = await requireCompanyUser(request);
+  if (!guard.ok) return guard.response;
+  const user = guard.ctx.user;
+  try {
+    const rows = user.role === 'super_admin'
+      ? await rt.DB.prepare(COMPANY_SELECT + ' ORDER BY c.id').all<Record<string, unknown>>()
+      : await rt.DB.prepare(COMPANY_SELECT + ' WHERE c.id = ? ORDER BY c.id').bind(user.companyId ?? -1).all<Record<string, unknown>>();
+    const primary = await primaryCompanyId();
+    return NextResponse.json({ companies: rows.results.map(r => publicCompany(r, primary)) });
+  } catch (error) {
+    return NextResponse.json({ error: 'Companies could not be loaded: ' + ((error as Error)?.message || 'unknown error') }, { status: 500 });
+  }
+}
+
+/** POST /api/companies — create a company (super admin only). */
+export async function POST(request: Request) {
+  const guard = await requireCompanyUser(request);
+  if (!guard.ok) return guard.response;
+  if (guard.ctx.user.role !== 'super_admin') return forbid('Only a super admin can add companies.');
+
+  let body: CompanyInput;
+  try {
+    body = (await request.json()) as CompanyInput;
+  } catch {
+    return NextResponse.json({ error: 'Invalid request.' }, { status: 400 });
+  }
+  const fields = validateCompany(body, true);
+  if (Object.keys(fields).length) return NextResponse.json({ error: 'Please correct the highlighted fields.', fields }, { status: 400 });
+
+  const name = String(body.name).trim();
+  const clash = await rt.DB.prepare('SELECT id FROM companies WHERE lower(name) = lower(?)').bind(name).first();
+  if (clash) return NextResponse.json({ error: `A company named "${name}" already exists.`, fields: { name: 'This name is already used.' } }, { status: 409 });
+
+  const now = Date.now();
+  const result = await rt.DB.prepare(
+    `INSERT INTO companies (name, address, logo_key, logo_url, focal_person_name, focal_person_email, phone, website, is_active, created_at, updated_by, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(
+    name,
+    String(body.address ?? '').trim(),
+    initialsOf(name),
+    body.logoUrl ? String(body.logoUrl).trim() : null,
+    String(body.focalPersonName ?? '').trim(),
+    String(body.focalPersonEmail ?? '').trim().toLowerCase(),
+    String(body.phone ?? '').trim(),
+    String(body.website ?? '').trim() || null,
+    body.isActive === false ? 0 : 1,
+    now,
+    guard.ctx.user.email,
+    now,
+  ).run();
+
+  const id = Number(result.meta.last_row_id);
+  if (body.isPrimary === true) await setPrimary(id);
+  const row = await rt.DB.prepare(COMPANY_SELECT + ' WHERE c.id = ?').bind(id).first<Record<string, unknown>>();
+  return NextResponse.json({ success: true, id, company: row ? publicCompany(row, await primaryCompanyId()) : null }, { status: 201 });
+}
+
+/**
+ * PUT /api/companies — update a company. Body must include { id }.
+ * Super admins can edit any company; company admins only their own (and cannot activate/deactivate it).
+ */
+export async function PUT(request: Request) {
+  const guard = await requireCompanyUser(request);
+  if (!guard.ok) return guard.response;
+  const user = guard.ctx.user;
+
+  let body: CompanyInput & { id?: number | string };
+  try {
+    body = (await request.json()) as CompanyInput & { id?: number | string };
+  } catch {
+    return NextResponse.json({ error: 'Invalid request.' }, { status: 400 });
+  }
+  const id = Number(body.id);
+  if (!Number.isInteger(id) || id < 1) return NextResponse.json({ error: 'Company id is required.' }, { status: 400 });
+  if (!canEditCompany(user, id)) return forbid();
+
+  const current = await rt.DB.prepare(COMPANY_SELECT + ' WHERE c.id = ?').bind(id).first<Record<string, unknown>>();
+  if (!current) return NextResponse.json({ error: 'Company not found.' }, { status: 404 });
+
+  const fields = validateCompany(body, false);
+  if (Object.keys(fields).length) return NextResponse.json({ error: 'Please correct the highlighted fields.', fields }, { status: 400 });
+
+  const name = body.name !== undefined ? String(body.name).trim() : String(current.name);
+  if (name.toLowerCase() !== String(current.name).toLowerCase()) {
+    const clash = await rt.DB.prepare('SELECT id FROM companies WHERE lower(name) = lower(?) AND id <> ?').bind(name, id).first();
+    if (clash) return NextResponse.json({ error: `A company named "${name}" already exists.`, fields: { name: 'This name is already used.' } }, { status: 409 });
+  }
+
+  let isActive = Number(current.is_active ?? 1) ? 1 : 0;
+  if (body.isActive !== undefined && Boolean(body.isActive) !== Boolean(isActive)) {
+    if (user.role !== 'super_admin') return forbid('Only a super admin can activate or deactivate a company.');
+    isActive = body.isActive ? 1 : 0;
+  }
+
+  // Primary company (super admin only). Unticking it on the primary company passes "primary" to the
+  // oldest other active company, so the primary can then be deleted / deactivated.
+  let primaryNote = '';
+  if (body.isPrimary !== undefined && user.role === 'super_admin') {
+    const currentPrimary = await primaryCompanyId();
+    if (body.isPrimary && currentPrimary !== id) {
+      await setPrimary(id);
+    } else if (!body.isPrimary && currentPrimary === id) {
+      const next = await rt.DB.prepare('SELECT id, name FROM companies WHERE id <> ? AND is_active = 1 ORDER BY id LIMIT 1')
+        .bind(id).first<{ id: number; name: string }>();
+      if (!next) return NextResponse.json({ error: 'There is no other active company to make primary. Add one first.' }, { status: 409 });
+      await setPrimary(Number(next.id));
+      primaryNote = `"${next.name}" is now the primary company.`;
+    }
+  }
+
+  const pick = (key: keyof CompanyInput, column: string) =>
+    body[key] !== undefined ? String(body[key] ?? '').trim() : String(current[column] ?? '');
+
+  await rt.DB.prepare(
+    `UPDATE companies SET name = ?, address = ?, logo_key = ?, logo_url = ?, focal_person_name = ?, focal_person_email = ?,
+       phone = ?, website = ?, is_active = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
+  ).bind(
+    name,
+    pick('address', 'address'),
+    initialsOf(name),
+    body.logoUrl !== undefined ? (body.logoUrl ? String(body.logoUrl).trim() : null) : (current.logo_url ?? null),
+    pick('focalPersonName', 'focal_person_name'),
+    pick('focalPersonEmail', 'focal_person_email').toLowerCase(),
+    pick('phone', 'phone'),
+    pick('website', 'website') || null,
+    isActive,
+    user.email,
+    Date.now(),
+    id,
+  ).run();
+
+  const row = await rt.DB.prepare(COMPANY_SELECT + ' WHERE c.id = ?').bind(id).first<Record<string, unknown>>();
+  return NextResponse.json({ success: true, message: primaryNote || undefined, company: row ? publicCompany(row, await primaryCompanyId()) : null });
+}
+
+/** DELETE /api/companies?id=… — super admin only, and only for a company with no people or history. */
+export async function DELETE(request: Request) {
+  const guard = await requireCompanyUser(request);
+  if (!guard.ok) return guard.response;
+  if (guard.ctx.user.role !== 'super_admin') return forbid('Only a super admin can delete companies.');
+
+  const id = Number(new URL(request.url).searchParams.get('id'));
+  if (!Number.isInteger(id) || id < 1) return NextResponse.json({ error: 'Company id is required.' }, { status: 400 });
+  const company = await rt.DB.prepare('SELECT id, name FROM companies WHERE id = ?').bind(id).first<{ id: number; name: string }>();
+  if (!company) return NextResponse.json({ error: 'Company not found.' }, { status: 404 });
+  if ((await primaryCompanyId()) === id) {
+    return NextResponse.json({ error: `"${company.name}" is the primary company. Make another company primary first.` }, { status: 409 });
+  }
+
+  const deleteLogins = new URL(request.url).searchParams.get('deleteLogins') === '1';
+  const count = async (sql: string) => {
+    try {
+      return (await rt.DB.prepare(sql).bind(id).first<{ n: number }>())?.n ?? 0;
+    } catch {
+      return 0;
+    }
+  };
+  const employees = await count('SELECT COUNT(*) AS n FROM employees WHERE company_id = ?');
+  const devices = await count('SELECT COUNT(*) AS n FROM biometric_devices WHERE company_id = ?');
+  if (employees || devices) {
+    return NextResponse.json(
+      { error: `"${company.name}" still has ${employees} employee(s) and ${devices} device(s). Delete or move them first, or deactivate the company.` },
+      { status: 409 },
+    );
+  }
+  const logins = (await rt.DB.prepare('SELECT id, email FROM users WHERE company_id = ?').bind(id).all<{ id: number; email: string }>()).results;
+  if (logins.some(l => l.id === guard.ctx.user.id)) return forbid('Your own login belongs to this company. Move it to another company first.');
+  if (logins.length && !deleteLogins) {
+    return NextResponse.json({ needsLoginConfirm: true, logins: logins.map(l => l.email), error: `"${company.name}" has ${logins.length} login(s).` }, { status: 409 });
+  }
+
+  const tryRun = async (sql: string, ...binds: unknown[]) => {
+    try {
+      await rt.DB.prepare(sql).bind(...binds).run();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // 1) Its logins (and everything hanging off them).
+  if (logins.length) {
+    const ids = JSON.stringify(logins.map(l => l.id));
+    for (const t of ['user_sessions WHERE user_id', 'password_resets WHERE user_id', 'leave_approvers WHERE approver_user_id', 'notifications WHERE user_id']) {
+      await tryRun(`DELETE FROM ${t} IN (SELECT value FROM json_each(?))`, ids);
+    }
+    await tryRun('DELETE FROM users WHERE id IN (SELECT value FROM json_each(?))', ids);
+  }
+
+  // 2) Rows that hang off company records (not via company_id).
+  await tryRun('DELETE FROM announcement_recipients WHERE announcement_id IN (SELECT id FROM announcements WHERE company_id = ?)', id);
+  await tryRun('DELETE FROM leave_balances WHERE leave_type_id IN (SELECT id FROM leave_types WHERE company_id = ?)', id);
+
+  // 3) Every other table with a company_id column: a few passes so parent/child order doesn't matter.
+  let tables: string[] = [];
+  try {
+    tables = (await rt.DB.prepare(
+      `SELECT m.name FROM sqlite_master m
+        WHERE m.type = 'table' AND m.name NOT IN ('companies', 'employees', 'users', 'biometric_devices')
+          AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' AND m.name <> 'd1_migrations'
+          AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) p WHERE p.name = 'company_id')`,
+    ).all<{ name: string }>()).results.map(r => r.name);
+  } catch {
+    tables = ['eod_report_recipients', 'eod_report_settings', 'eod_report_log', 'company_email_settings', 'company_rules', 'holidays',
+      'announcements', 'leave_types', 'salary_options', 'payroll_policy_audit', 'communication_broadcasts', 'designations'];
+  }
+  let pending = tables;
+  for (let pass = 0; pass < 4 && pending.length; pass++) {
+    const failed: string[] = [];
+    for (const t of pending) if (!(await tryRun(`DELETE FROM "${t.replace(/"/g, '')}" WHERE company_id = ?`, id))) failed.push(t);
+    pending = failed;
+  }
+  await tryRun("DELETE FROM app_settings WHERE key = 'primary_company_id' AND value = ?", String(id));
+
+  try {
+    await rt.DB.prepare('DELETE FROM companies WHERE id = ?').bind(id).run();
+  } catch (error) {
+    return NextResponse.json(
+      { error: `"${company.name}" is still referenced by: ${pending.join(', ') || 'other records'} (${(error as Error)?.message}). Deactivate it instead.` },
+      { status: 409 },
+    );
+  }
+  return NextResponse.json({ success: true, deletedLogins: logins.length });
+}

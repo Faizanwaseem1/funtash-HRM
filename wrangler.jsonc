@@ -1,0 +1,15 @@
+{
+	"name": "sites-project",
+	"compatibility_date": "2026-05-15",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "hrm-db",
+			"database_id": "047bf6ff-84d5-4350-b61e-ea0f0527ff55",
+			"migrations_dir": "./drizzle"
+		}
+	]
+}

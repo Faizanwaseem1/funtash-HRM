@@ -1,0 +1,9 @@
+import type {ChannelResult,CommunicationRuntime} from './types';
+export function normalizeWhatsApp(value:string){const digits=value.replace(/\D/g,'');return digits.length>=8&&digits.length<=15?digits:''}
+export async function sendWhatsAppBroadcast(runtime:CommunicationRuntime,recipients:string[],subject:string,message:string):Promise<ChannelResult>{
+  if(!runtime.WHATSAPP_ACCESS_TOKEN||!runtime.WHATSAPP_PHONE_NUMBER_ID||!runtime.WHATSAPP_TEMPLATE_NAME)return{status:'not_configured',accepted:0,failed:0,skipped:recipients.length,message:'Official WhatsApp Business Cloud API is not configured.'};
+  if(!recipients.length)return{status:'failed',accepted:0,failed:0,skipped:0,message:'No verified employee WhatsApp numbers are available.'};
+  const version=(runtime.WHATSAPP_API_VERSION||'v23.0').replace(/[^v0-9.]/g,'');let accepted=0,failed=0;
+  for(let offset=0;offset<recipients.length;offset+=5){await Promise.all(recipients.slice(offset,offset+5).map(async to=>{try{const response=await fetch(`https://graph.facebook.com/${version}/${runtime.WHATSAPP_PHONE_NUMBER_ID}/messages`,{method:'POST',headers:{authorization:`Bearer ${runtime.WHATSAPP_ACCESS_TOKEN}`,'content-type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to,type:'template',template:{name:runtime.WHATSAPP_TEMPLATE_NAME,language:{code:runtime.WHATSAPP_TEMPLATE_LANGUAGE||'en_US'},components:[{type:'body',parameters:[{type:'text',text:subject.slice(0,200)},{type:'text',text:message.slice(0,1000)}]}]}})});if(response.ok)accepted++;else failed++}catch{failed++}}))}
+  return{status:accepted&&failed?'partial':accepted?'accepted':'failed',accepted,failed,skipped:0,message:failed?`${accepted} accepted, ${failed} failed.`:`${accepted} WhatsApp messages accepted by provider.`};
+}

@@ -1,0 +1,10 @@
+{
+  // Tiny worker whose only job is to wake the HRM every 5 minutes so each company's
+  // daily report goes out at its own local send time.
+  "name": "hrm-eod-scheduler",
+  "main": "index.js",
+  "compatibility_date": "2026-05-15",
+  "triggers": { "crons": ["*/5 * * * *"] },
+  // Talks to the HRM worker directly (workers on the same account can't call each other's workers.dev URL).
+  "services": [{ "binding": "HRM", "service": "sites-project" }]
+}

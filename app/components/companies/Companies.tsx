@@ -1,0 +1,657 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { CompanyItem, Employee, EmployeeApi, Modal, seedCompanies } from '@/app/types/hrm';
+import { PageHeader } from '@/app/components/common/UI';
+import { CompanyForm } from '@/app/components/modals/CompanyForm';
+import { EodReports } from '@/app/components/reports/EodReports';
+import { SystemSettings } from '@/app/components/companies/SystemSettings';
+import { PayrollSettings } from '@/app/components/payroll/PayrollSettings';
+import { apiFetch } from '@/app/lib/leave/csrf-client';
+import { Icon, RowMenu, StatusBadge, Tabs, useConfirm } from '@/app/components/common/ui-kit';
+
+export function CompanyCard({
+  company,
+  onEdit,
+  onTogglePrimary,
+  onToggleStatus,
+  onDelete,
+}: {
+  company: CompanyItem;
+  onEdit: (c: CompanyItem) => void;
+  onTogglePrimary: (id: number | string) => void;
+  onToggleStatus: (id: number | string) => void;
+  onDelete: (c: CompanyItem) => void;
+}) {
+  const displayWebsite = company.website && company.website !== 'Not configured' ? (
+    <a
+      href={company.website.startsWith('http') ? company.website : `https://${company.website}`}
+      target="_blank"
+      rel="noreferrer"
+      style={{ color: '#382665', textDecoration: 'none' }}
+    >
+      {company.website.replace(/^https?:\/\//, '')}
+    </a>
+  ) : (
+    'Not configured'
+  );
+
+  const displayFocal =
+    company.focalPersonName && company.focalPersonName !== 'Not assigned' ? (
+      <span>
+        {company.focalPersonName}
+        {company.focalPersonEmail ? (
+          <small style={{ display: 'block', color: '#64748b', fontSize: '10px', fontWeight: 'normal' }}>
+            {company.focalPersonEmail}
+          </small>
+        ) : null}
+      </span>
+    ) : (
+      'Not assigned'
+    );
+
+  return (
+    <article className="panel company-card" style={{ position: 'relative' }}>
+      <div className="company-card-top">
+        <span
+          className="large-company-logo"
+          style={{
+            background: '#ffffff',
+            border: '1px solid #e2e8f0',
+            padding: '4px',
+            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.05)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: '10px',
+            overflow: 'hidden',
+          }}
+        >
+          {company.logoUrl ? (
+            <img src={company.logoUrl} alt={company.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          ) : (
+            company.logo || company.name.split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase() || 'CO'
+          )}
+        </span>
+        <div>
+          <h2>{company.name}</h2>
+          <p>{company.address || 'Not configured'}</p>
+        </div>
+        <RowMenu
+          label="Company options"
+          items={[
+            { label: 'Edit details', icon: 'edit', onClick: () => onEdit(company) },
+            { label: 'Set as primary', icon: 'star', onClick: () => onTogglePrimary(company.id), hidden: company.isPrimary },
+            { label: company.isActive ? 'Mark inactive' : 'Mark active', icon: 'settings', onClick: () => onToggleStatus(company.id) },
+            { label: 'Delete company', icon: 'trash', danger: true, onClick: () => onDelete(company) },
+          ]}
+        />
+      </div>
+
+      <dl>
+        <div>
+          <dt>Website</dt>
+          <dd>{displayWebsite}</dd>
+        </div>
+        <div>
+          <dt>Focal person</dt>
+          <dd>{displayFocal}</dd>
+        </div>
+        <div>
+          <dt>Owner Email</dt>
+          <dd>
+            <a
+              href={`mailto:${company.ownerEmail || (company.name?.toLowerCase().includes('grape') ? 'hamzamalik36@gmail.com' : 'ahmadaziz764@gmail.com')}`}
+              style={{ color: '#382665', fontWeight: 600, fontSize: '11.5px', wordBreak: 'break-all' }}
+            >
+              {company.ownerEmail || (company.name?.toLowerCase().includes('grape') ? 'hamzamalik36@gmail.com' : 'ahmadaziz764@gmail.com')}
+            </a>
+          </dd>
+        </div>
+        <div>
+          <dt>HR Email</dt>
+          <dd>
+            <a
+              href={`mailto:${company.hrEmail || (company.name?.toLowerCase().includes('grape') ? 'hrgrapetechnologies@gmail.com' : 'hrfuntash@gmail.com')}`}
+              style={{ color: '#382665', fontWeight: 600, fontSize: '11.5px', wordBreak: 'break-all' }}
+            >
+              {company.hrEmail || (company.name?.toLowerCase().includes('grape') ? 'hrgrapetechnologies@gmail.com' : 'hrfuntash@gmail.com')}
+            </a>
+          </dd>
+        </div>
+        <div>
+          <dt>Contact number</dt>
+          <dd>{company.phone || 'Not configured'}</dd>
+        </div>
+        <div>
+          <dt>Employees</dt>
+          <dd>{company.employeeCount ?? 0} active</dd>
+        </div>
+      </dl>
+
+      <footer>
+        {company.isPrimary ? (
+          <StatusBadge status="primary" label="Primary company" tone="brand" />
+        ) : (
+          <StatusBadge status={company.isActive ? 'active' : 'inactive'} />
+        )}
+        <button
+          type="button"
+          className="secondary-btn"
+          onClick={() => onEdit(company)}
+        >
+          Edit details
+        </button>
+      </footer>
+    </article>
+  );
+}
+
+export function Companies({
+  companies: externalCompanies,
+  setCompanies: externalSetCompanies,
+  employees: externalEmployees,
+  openModal,
+  flash: externalFlash,
+}: {
+  companies?: CompanyItem[];
+  setCompanies?: (c: CompanyItem[]) => void;
+  employees?: Employee[];
+  openModal: (m: Modal) => void;
+  flash?: (s: string) => void;
+}) {
+  const [internalCompanies, setInternalCompanies] = useState<CompanyItem[]>(
+    externalCompanies || []
+  );
+  const [editingCompany, setEditingCompany] = useState<CompanyItem | null>(null);
+  const [addingCompany, setAddingCompany] = useState(false);
+  const [search, setSearch] = useState('');
+  const [tab, setTab] = useState<'companies' | 'settings'>('companies');
+  const [reloadKey, setReloadKey] = useState(0);
+  const [payrollRulesOpen, setPayrollRulesOpen] = useState(false);
+  const [payrollRulesCompanyId, setPayrollRulesCompanyId] = useState<number | ''>('');
+  const [confirm, confirmNode] = useConfirm();
+
+  const companies = externalCompanies || internalCompanies;
+  const setCompanies = (updated: CompanyItem[]) => {
+    if (externalSetCompanies) externalSetCompanies(updated);
+    setInternalCompanies(updated);
+  };
+
+  const flash = (msg: string) => {
+    if (externalFlash) externalFlash(msg);
+  };
+
+  // Sync / fetch live companies & employee counts from API
+  useEffect(() => {
+    let active = true;
+
+    const load = async () => {
+      try {
+        const [compRes, empRes] = await Promise.all([
+          fetch('/api/companies', { cache: 'no-store' }),
+          fetch('/api/employees', { cache: 'no-store' }),
+        ]);
+
+        let empList: EmployeeApi[] = [];
+        if (empRes.ok) {
+          const empData = (await empRes.json()) as { employees: EmployeeApi[] };
+          empList = empData.employees || [];
+        }
+
+        if (compRes.ok) {
+          const compData = (await compRes.json()) as { companies: CompanyItem[] };
+          if (compData.companies && compData.companies.length > 0 && active) {
+            const mapped = compData.companies.map(c => {
+              const countFromEmployees = empList.filter(
+                e => e.company_name?.toLowerCase().trim() === c.name?.toLowerCase().trim()
+              ).length;
+              return {
+                ...c,
+                employeeCount: countFromEmployees > 0 ? countFromEmployees : (c.employeeCount || 0),
+              };
+            });
+            setCompanies(mapped);
+          }
+        }
+      } catch {
+        // Continue with local data
+      }
+    };
+
+    load();
+    const timer = window.setInterval(load, 15000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [reloadKey]);
+
+  const handleSaveCompany = (saved: CompanyItem) => {
+    const exists = companies.some(c => c.id === saved.id);
+    let updatedList: CompanyItem[];
+
+    if (exists) {
+      updatedList = companies.map(c => {
+        if (c.id === saved.id) return saved;
+        // If the edited company became primary, unmark other companies
+        if (saved.isPrimary && c.id !== saved.id) return { ...c, isPrimary: false };
+        return c;
+      });
+    } else {
+      updatedList = saved.isPrimary
+        ? [saved, ...companies.map(c => ({ ...c, isPrimary: false }))]
+        : [...companies, saved];
+    }
+
+    setCompanies(updatedList);
+    setEditingCompany(null);
+    setAddingCompany(false);
+    setReloadKey(k => k + 1); // primary company may have moved to another company on the server
+  };
+
+  const handleTogglePrimary = async (id: number | string) => {
+    const target = companies.find(c => c.id === id);
+    if (!target) return;
+
+    try {
+      const res = await apiFetch('/api/companies', { method: 'PUT', body: JSON.stringify({ id: target.id, isPrimary: true }) });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        flash(data.error || 'Primary company could not be changed.');
+        return;
+      }
+      setCompanies(companies.map(c => ({ ...c, isPrimary: c.id === id })));
+      flash(`"${target.name}" is now the primary company.`);
+    } catch {
+      flash('Could not reach the server. Primary company not changed.');
+    }
+
+  };
+
+  const handleToggleStatus = async (id: number | string) => {
+    const target = companies.find(c => c.id === id);
+    if (!target) return;
+
+    const nextStatus = !target.isActive;
+    const updated = companies.map(c =>
+      c.id === id ? { ...c, isActive: nextStatus } : c
+    );
+    setCompanies(updated);
+    flash(`Company "${target.name}" is now ${nextStatus ? 'Active' : 'Inactive'}.`);
+
+    try {
+      const res = await apiFetch('/api/companies', {
+        method: 'PUT',
+        body: JSON.stringify({ id: target.id, isActive: nextStatus }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        flash(data.error || 'Status could not be changed.');
+        setReloadKey(k => k + 1);
+      }
+    } catch {
+      flash('Could not reach the server. Status not changed.');
+      setReloadKey(k => k + 1);
+    }
+  };
+
+  const handleDelete = async (comp: CompanyItem) => {
+    if (comp.employeeCount && comp.employeeCount > 0) {
+      flash(`Cannot delete "${comp.name}" — ${comp.employeeCount} employee(s) are assigned.`);
+      return;
+    }
+
+    if (comp.isPrimary) {
+      flash(`Cannot delete "${comp.name}" because it is the primary company.`);
+      return;
+    }
+
+    if (!(await confirm({ title: `Delete "${comp.name}"?`, message: 'This company is removed from HRM.', confirmLabel: 'Delete', danger: true }))) {
+      return;
+    }
+
+    try {
+      let res = await apiFetch(`/api/companies?id=${comp.id}`, { method: 'DELETE' });
+      let data = (await res.json().catch(() => ({}))) as { error?: string; needsLoginConfirm?: boolean; logins?: string[] };
+      if (res.status === 409 && data.needsLoginConfirm) {
+        if (!(await confirm({
+          title: 'Also delete these logins?',
+          message: <>&quot;{comp.name}&quot; has these HRM logins. They will no longer be able to sign in:<br /><b>{(data.logins || []).join(', ')}</b></>,
+          confirmLabel: 'Delete logins too',
+          danger: true,
+        }))) return;
+        res = await apiFetch(`/api/companies?id=${comp.id}&deleteLogins=1`, { method: 'DELETE' });
+        data = (await res.json().catch(() => ({}))) as { error?: string };
+      }
+      if (!res.ok) {
+        flash(data.error || 'Company could not be deleted.');
+        return;
+      }
+      setCompanies(companies.filter(c => c.id !== comp.id));
+      flash(`Company "${comp.name}" removed.`);
+    } catch {
+      flash('Could not reach the server. Company not deleted.');
+    }
+  };
+
+  const filteredCompanies = companies.filter(c => {
+    const term = search.toLowerCase();
+    return (
+      c.name.toLowerCase().includes(term) ||
+      c.address?.toLowerCase().includes(term) ||
+      c.focalPersonName?.toLowerCase().includes(term) ||
+      c.phone?.toLowerCase().includes(term)
+    );
+  });
+
+  const totalCompanies = companies.length;
+  const primaryCompany = companies.find(c => c.isPrimary) || companies[0];
+  const totalEmployees = companies.reduce((acc, c) => acc + (c.employeeCount || 0), 0);
+  const activeCount = companies.filter(c => c.isActive).length;
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="ORGANIZATION SETUP"
+        title="Companies"
+        desc="Manage legal entities, offices and company focal persons."
+      >
+        <button
+          type="button"
+          className="primary-btn"
+          onClick={() => setAddingCompany(true)}
+        >
+          <Icon name="plus" /> Add company
+        </button>
+      </PageHeader>
+
+      <Tabs
+        tabs={[{ key: 'companies' as const, label: 'Companies' }, { key: 'settings' as const, label: 'System Settings' }]}
+        value={tab}
+        onChange={setTab}
+      />
+        {tab === 'settings' ? (
+        <>
+          <section className="panel" style={{ padding: '22px 24px', borderRadius: 16, marginBottom: 16, border: '1px solid #e2e8f0' }}>
+            <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Payroll rules</h3>
+            <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
+              Shift hours, grace periods, divisor mode, rounding, overtime and salary components per company.
+              Every change requires a reason and is written to the audit log.
+            </p>
+            <div style={{ display: 'flex', gap: 10, marginTop: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                value={payrollRulesCompanyId === '' ? '' : String(payrollRulesCompanyId)}
+                onChange={e => setPayrollRulesCompanyId(e.target.value === '' ? '' : Number(e.target.value))}
+                style={{ height: 36, borderRadius: 6, border: '1px solid #dfe5ec', padding: '0 10px', fontSize: 13, minWidth: 240 }}
+              >
+                <option value="">Pick a company…</option>
+                {companies.map(c => (
+                  <option key={c.id} value={String(c.id)}>{c.name}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="primary-btn"
+                disabled={payrollRulesCompanyId === ''}
+                onClick={() => setPayrollRulesOpen(true)}
+              >
+                <Icon name="settings" /> Open payroll rules
+              </button>
+            </div>
+          </section>
+          <SystemSettings flash={flash} onChanged={() => setReloadKey(k => k + 1)} />
+          <section className="panel" style={{ marginTop: 16, padding: '22px 24px', borderRadius: 16, border: '1px solid #e2e8f0' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4, color: '#382665' }}>
+                <Icon name="mail" size={18} />
+                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Daily Attendance Email Report</h3>
+              </div>
+              <p style={{ margin: '0 0 14px', fontSize: 12.5, color: '#64748b' }}>
+                Automatic end-of-day attendance summary for the selected company.
+              </p>
+              <div style={{ background: '#ffffff', borderRadius: 12, padding: 16, border: '1px solid #e2e8f0' }}>
+                <EodReports flash={flash} />
+              </div>
+            </section>
+        </>
+      ) : (
+      <>
+
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(4, 1fr)',
+          gap: '14px',
+          marginBottom: '20px',
+        }}
+      >
+        <div className="panel" style={{ padding: '16px 18px', borderLeft: '4px solid #382665' }}>
+          <small
+            style={{
+              color: '#64748b',
+              fontSize: '11px',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+            }}
+          >
+            Total Companies
+          </small>
+          <div style={{ marginTop: '6px' }}>
+            <span style={{ fontSize: '26px', fontWeight: 700, color: '#0f172a', lineHeight: 1 }}>
+              {totalCompanies}
+            </span>
+          </div>
+        </div>
+
+        <div className="panel" style={{ padding: '16px 18px', borderLeft: '4px solid #16a34a' }}>
+          <small
+            style={{
+              color: '#64748b',
+              fontSize: '11px',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+            }}
+          >
+            Primary Organization
+          </small>
+          <div style={{ marginTop: '6px' }}>
+            <span
+              style={{
+                fontSize: '16px',
+                fontWeight: 700,
+                color: '#0f172a',
+                lineHeight: 1.2,
+                display: 'block',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {primaryCompany ? primaryCompany.name : 'None'}
+            </span>
+          </div>
+        </div>
+
+        <div className="panel" style={{ padding: '16px 18px', borderLeft: '4px solid #382665' }}>
+          <small
+            style={{
+              color: '#64748b',
+              fontSize: '11px',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+            }}
+          >
+            Assigned Staff
+          </small>
+          <div style={{ marginTop: '6px' }}>
+            <span style={{ fontSize: '26px', fontWeight: 700, color: '#0f172a', lineHeight: 1 }}>
+              {totalEmployees}
+            </span>
+          </div>
+        </div>
+
+        <div className="panel" style={{ padding: '16px 18px', borderLeft: '4px solid #f59e0b' }}>
+          <small
+            style={{
+              color: '#64748b',
+              fontSize: '11px',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+            }}
+          >
+            Active Legal Entities
+          </small>
+          <div style={{ marginTop: '6px' }}>
+            <span style={{ fontSize: '26px', fontWeight: 700, color: '#0f172a', lineHeight: 1 }}>
+              {activeCount}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {companies.length > 2 && (
+        <div style={{ marginBottom: '16px' }}>
+          <div className="inline-search" style={{ maxWidth: '380px' }}>
+            <Icon name="search" />
+            <input
+              placeholder="Search companies by name, location, or focal..."
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="company-grid">
+        {filteredCompanies.map(comp => (
+          <CompanyCard
+            key={comp.id}
+            company={comp}
+            onEdit={c => setEditingCompany(c)}
+            onTogglePrimary={handleTogglePrimary}
+            onToggleStatus={handleToggleStatus}
+            onDelete={handleDelete}
+          />
+        ))}
+      </div>
+
+      {filteredCompanies.length === 0 && (
+        <div
+          className="panel"
+          style={{
+            padding: '40px 20px',
+            textAlign: 'center',
+            color: '#64748b',
+            marginTop: '16px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '12px' }}>
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
+              <line x1="9" y1="22" x2="9" y2="22.01"></line>
+              <line x1="15" y1="22" x2="15" y2="22.01"></line>
+              <line x1="9" y1="6" x2="9" y2="6.01"></line>
+              <line x1="15" y1="6" x2="15" y2="6.01"></line>
+              <line x1="9" y1="10" x2="9" y2="10.01"></line>
+              <line x1="15" y1="10" x2="15" y2="10.01"></line>
+              <line x1="9" y1="14" x2="9" y2="14.01"></line>
+              <line x1="15" y1="14" x2="15" y2="14.01"></line>
+              <line x1="9" y1="18" x2="9" y2="18.01"></line>
+              <line x1="15" y1="18" x2="15" y2="18.01"></line>
+            </svg>
+          </div>
+          <h3 style={{ margin: '0 0 6px', color: '#0f172a' }}>No companies found</h3>
+          <p style={{ margin: 0, fontSize: '13px' }}>
+            {search ? 'Try adjusting your search terms.' : 'Click "Add company" to register your first company.'}
+          </p>
+        </div>
+      )}
+
+      </>
+      )}
+
+      {/* Edit Company Modal */}
+      {editingCompany && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={e => {
+            if (e.currentTarget === e.target) setEditingCompany(null);
+          }}
+        >
+          <div className="modal" style={{ maxWidth: '720px' }}>
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">ORGANIZATION SETUP</p>
+                <h2>Edit Company Details</h2>
+              </div>
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={() => setEditingCompany(null)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="modal-body">
+              <CompanyForm
+                company={editingCompany}
+                onSave={handleSaveCompany}
+                close={() => setEditingCompany(null)}
+                flash={flash}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Company Modal */}
+      {addingCompany && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={e => {
+            if (e.currentTarget === e.target) setAddingCompany(false);
+          }}
+        >
+          <div className="modal" style={{ maxWidth: '720px' }}>
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">ORGANIZATION SETUP</p>
+                <h2>Add New Company</h2>
+              </div>
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={() => setAddingCompany(false)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="modal-body">
+              <CompanyForm
+                onSave={handleSaveCompany}
+                close={() => setAddingCompany(false)}
+                flash={flash}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+
+      {payrollRulesOpen && payrollRulesCompanyId !== '' && (
+        <PayrollSettings
+          companyId={Number(payrollRulesCompanyId)}
+          companyName={companies.find(c => Number(c.id) === Number(payrollRulesCompanyId))?.name || ''}
+          onClose={() => setPayrollRulesOpen(false)}
+          onSaved={() => setReloadKey(k => k + 1)}
+        />
+      )}
+
+      {confirmNode}
+    </>
+  );
+}

@@ -1,0 +1,494 @@
+import { env } from 'cloudflare:workers';
+import { NextResponse } from 'next/server';
+import { saveFile } from '@/app/lib/fileStorage';
+import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
+import { savePhoto, validPhoto } from '@/app/lib/employees/photo';
+import { adminEmployeeIds, deleteEmployees } from '@/app/lib/employees/delete-employees';
+import { employeeOnDeviceCondition, readDeviceFilter } from '@/app/lib/biometric/device-filter';
+import { readInactivation, recordStatusChange } from '@/app/lib/employees/inactivation';
+import { heldAssets } from '@/app/lib/inventory/queries';
+
+const runtime = env as unknown as { DB: D1Database };
+
+/* ---------- GET: list employees, scoped by role ---------- */
+export async function GET(request: Request) {
+  const auth = await requireAuthD1(request);
+  if (!auth.ok) return auth.response;
+
+  try {
+    let sql = `
+      SELECT
+        e.*,
+        c.name AS company_name,
+        d.name AS designation_name,
+        e.employment_category AS category,
+        (SELECT p.updated_at FROM employee_photos p WHERE p.employee_id = e.id) AS photo_version,
+        (SELECT COUNT(*) FROM employee_documents x WHERE x.employee_id = e.id) AS doc_count
+      FROM employees e
+      LEFT JOIN companies c ON c.id = e.company_id
+      LEFT JOIN designations d ON d.id = e.designation_id
+    `;
+    const params: (number | string)[] = [];
+    const where: string[] = [];
+
+    // Super admin sees everything; company admin sees their company only
+    if (auth.scope !== null) {
+      where.push('e.company_id = ?');
+      params.push(auth.scope);
+    }
+
+    // Employees see only themselves
+    if (auth.employeeScope !== null) {
+      where.push('e.id = ?');
+      params.push(auth.employeeScope);
+    }
+
+    // Optional biometric device filter (?deviceId=X): only employees whose code belongs to that device.
+    const filter = await readDeviceFilter(runtime.DB, new URL(request.url), auth.scope);
+    if (!filter.ok) return filter.response;
+    let withoutDeviceCode: number | null = null;
+    if (filter.device && auth.employeeScope === null) {
+      const cond = employeeOnDeviceCondition(filter.device, 'e');
+      where.push(cond.sql);
+      params.push(...cond.binds);
+
+      // How many employees (in the admin's scope) have no device code at all — shown as a hint on the page.
+      const countSql = `SELECT COUNT(*) AS n FROM employees e WHERE (e.biometric_code IS NULL OR e.biometric_code = '')`
+        + (auth.scope !== null ? ' AND e.company_id = ?' : '');
+      const c = await (auth.scope !== null
+        ? runtime.DB.prepare(countSql).bind(auth.scope)
+        : runtime.DB.prepare(countSql)).first<{ n: number }>();
+      withoutDeviceCode = Number(c?.n ?? 0);
+    }
+
+    if (where.length) sql += ` WHERE ${where.join(' AND ')}`;
+    sql += ` ORDER BY e.created_at DESC`;
+
+    const stmt = params.length > 0
+      ? runtime.DB.prepare(sql).bind(...params)
+      : runtime.DB.prepare(sql);
+
+    const result = await stmt.all();
+    const rows = (result.results ?? []) as any[];
+    const employees = rows.map((r: any) => ({
+      ...r,
+      name: r.full_name ?? '',
+      staffId: r.staff_id ?? '',
+      fatherName: r.father_name ?? '',
+      dob: r.date_of_birth ?? '',
+      maritalStatus: r.marital_status ?? '',
+      workingEmail: r.working_email ?? '',
+      phone: r.phone ?? '',
+      whatsapp: r.whatsapp ?? '',
+      whatsappVerified: r.whatsapp_verified === 1 ? 'Verified' : r.whatsapp_verified === 2 ? 'Not Verified' : 'Pending',
+      teamsId: r.teams_id ?? '',
+      company: r.company_name ?? '',
+      designation: r.designation_name ?? '',
+      department: r.department ?? '',
+      category: r.employment_category ?? 'Permanent',
+      joined: r.joined_at ?? '',
+      highestDegree: r.highest_degree ?? '',
+      educationVerified: r.education_verified === 1 ? 'Verified' : r.education_verified === 2 ? 'Rejected' : 'Pending',
+      nadraVerified: !!r.nadra_verified,
+      biometricCode: r.biometric_code ?? '',
+      status: r.status ?? 'active',
+      emergencyContact: {
+        name: r.emergency_name ?? '',
+        relation: r.emergency_relation ?? '',
+        phone: r.emergency_phone ?? '',
+        whatsapp: r.emergency_whatsapp ?? '',
+      },
+      documents: {
+        cnicDoc: r.cnic_doc ?? '',
+        educationDoc: r.education_doc ?? '',
+        experienceDoc: r.experience_doc ?? '',
+      },
+      initials:
+        (r.full_name || '?')
+          .split(' ')
+          .map((s: string) => s[0] || '')
+          .slice(0, 2)
+          .join('')
+          .toUpperCase() || '??',
+      tone: 'blue',
+      photoUrl: r.photo_version ? `/api/employees/photo?id=${r.id}&v=${r.photo_version}` : '',
+    }));
+    return NextResponse.json(withoutDeviceCode === null ? { employees } : { employees, withoutDeviceCode });
+  } catch (err: any) {
+    console.error('[GET /api/employees]', err);
+    return NextResponse.json(
+      { error: err?.message ?? 'Unable to load employees.' },
+      { status: 500 }
+    );
+  }
+}
+
+/* ---------- POST: register employee, scoped by role ---------- */
+export async function POST(request: Request) {
+  const auth = await requireAuthD1(request);
+  if (!auth.ok) return auth.response;
+
+  // Only admins can create employees
+  if (auth.user.role === 'employee') {
+    return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 });
+  }
+
+  try {
+    const ct = request.headers.get('content-type') ?? '';
+    let data: Record<string, any> = {};
+    let files: { cnic?: File; education?: File; experience?: File } = {};
+
+    if (ct.includes('multipart/form-data')) {
+      const fd = await request.formData();
+      const str = (k: string) => String(fd.get(k) ?? '');
+
+      let emergencyContact: any = {};
+      const rawEC = fd.get('emergencyContact');
+      if (typeof rawEC === 'string' && rawEC.trim()) {
+        try { emergencyContact = JSON.parse(rawEC); } catch { emergencyContact = {}; }
+      }
+
+      data = {
+        name: str('name'), staffId: str('staffId'), employeeCode: str('employeeCode'), fatherName: str('fatherName'), cnic: str('cnic'),
+        dob: str('dob'), maritalStatus: str('maritalStatus'), address: str('address'),
+        workingEmail: str('workingEmail'), portalPassword: str('portalPassword'),
+        phone: str('phone'), whatsapp: str('whatsapp'), whatsappVerified: str('whatsappVerified'),
+        teamsId: str('teamsId'), company: str('company'), designation: str('designation'),
+        department: str('department'), category: str('category'), joined: str('joined'),
+        highestDegree: str('highestDegree'), educationVerified: str('educationVerified'),
+        emergencyContact,
+        photo: str('photo'),
+      };
+
+      const cnicF = fd.get('cnicDoc');
+      const eduF = fd.get('educationDoc');
+      const expF = fd.get('experienceDoc');
+      if (cnicF && typeof cnicF !== 'string') files.cnic = cnicF as File;
+      if (eduF && typeof eduF !== 'string') files.education = eduF as File;
+      if (expF && typeof expF !== 'string') files.experience = expF as File;
+    } else {
+      data = await request.json();
+    }
+
+    if (!data.name?.trim()) return NextResponse.json({ error: 'Full name is required.' }, { status: 400 });
+    if (!data.fatherName?.trim()) return NextResponse.json({ error: 'Father/Guardian name is required.' }, { status: 400 });
+    if ((data.cnic ?? '').replace(/\D/g, '').length !== 13) return NextResponse.json({ error: 'CNIC must be 13 digits.' }, { status: 400 });
+
+    // Employee ID (staff_id): typed by the admin, required, unique across all companies.
+    const staffId = String(data.staffId || data.employeeCode || '').trim().slice(0, 30);
+    if (!staffId) return NextResponse.json({ error: 'Employee ID is required.' }, { status: 400 });
+    if (await runtime.DB.prepare('SELECT 1 FROM employees WHERE staff_id = ?').bind(staffId).first()) {
+      return NextResponse.json({ error: `Employee ID "${staffId}" is already used.` }, { status: 409 });
+    }
+
+    const cnicDocKey = await saveFile(files.cnic, 'cnic');
+    const educationDocKey = await saveFile(files.education, 'edu');
+    const experienceDocKey = await saveFile(files.experience, 'exp');
+
+    // ---- Company scoping: company admin forced into their own company ----
+    let companyId: number;
+    if (auth.scope !== null) {
+      companyId = auth.scope;
+    } else {
+      const companyRow = await runtime.DB
+        .prepare('SELECT id FROM companies WHERE name = ?')
+        .bind(data.company || 'Funtash Technologies')
+        .first<{ id: number }>();
+      companyId = companyRow?.id ?? 1;
+    }
+
+    let designationId: number | null = null;
+    if (data.designation) {
+      const dRow = await runtime.DB
+        .prepare('SELECT id FROM designations WHERE name = ? AND company_id = ? LIMIT 1')
+        .bind(data.designation, companyId)
+        .first<{ id: number }>();
+      if (dRow) designationId = dRow.id;
+    }
+
+    const employeeCode = `EMP-${Date.now().toString().slice(-4)}`;
+    const now = Date.now();
+    const today = data.joined || new Date().toISOString().slice(0, 10);
+
+    const phoneDigits = (data.phone ?? '').replace(/\D/g, '');
+    const whatsappDigits = (data.whatsapp ?? '').replace(/\D/g, '');
+    const emergencyPhoneDigits = (data.emergencyContact?.phone ?? '').replace(/\D/g, '');
+    const emergencyWhatsappDigits = (data.emergencyContact?.whatsapp ?? '').replace(/\D/g, '');
+
+    const inserted = await runtime.DB.prepare(`
+      INSERT INTO employees (
+        employee_code, company_id, designation_id, department,
+        full_name, father_name, cnic, date_of_birth, marital_status, address,
+        personal_email, business_email, working_email,
+        phone, whatsapp, whatsapp_verified, teams_id,
+        highest_degree, education_verified, nadra_verified,
+        emergency_name, emergency_relation, emergency_phone, emergency_whatsapp,
+        cnic_doc, education_doc, experience_doc,
+        employment_category, joined_at, status, created_at
+      ) VALUES (
+        ?,?,?,?, ?,?,?,?,?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?
+      )
+    `).bind(
+      employeeCode, companyId, designationId, data.department || null,
+      data.name, data.fatherName, data.cnic, data.dob, data.maritalStatus || null, data.address,
+      data.workingEmail, data.workingEmail, data.workingEmail,
+      phoneDigits, whatsappDigits || null,
+      data.whatsappVerified === 'Verified' ? 1 : 0, data.teamsId || null,
+      data.highestDegree || null,
+      data.educationVerified === 'Verified' ? 1 : 0, 0,
+      data.emergencyContact?.name || '',
+      data.emergencyContact?.relation || '',
+      emergencyPhoneDigits, emergencyWhatsappDigits || null,
+      cnicDocKey || null, educationDocKey || null, experienceDocKey || null,
+      data.category || 'Permanent', today, 'active', now
+    ).run();
+
+    // Optional profile photo (never blocks registration).
+    const photo = validPhoto(data.photo);
+    const newId = Number(inserted.meta?.last_row_id);
+    if (photo && newId) await savePhoto(runtime.DB, newId, photo).catch(e => console.error('[employee photo]', e));
+    if (staffId && newId) await runtime.DB.prepare('UPDATE employees SET staff_id = ? WHERE id = ?').bind(staffId, newId).run();
+
+    return NextResponse.json({ employee: { id: newId, employee_code: employeeCode, staff_id: staffId || null } });
+  } catch (err: any) {
+    console.error('[POST /api/employees]', err);
+    return NextResponse.json({ error: err?.message ?? 'Unable to register employee.' }, { status: 500 });
+  }
+}
+/* ---------- PUT: update existing employee (JSON body) ---------- */
+export async function PUT(request: Request) {
+  try {
+    const auth = await requireAuthD1(request);
+    if (!auth.ok) return auth.response;
+    let body: Record<string, any>;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
+    }
+
+    const id = Number(body?.id ?? body?.employeeId ?? body?.employeeCode ?? body?._id ?? body?.employee_id ?? body?.employee_id_fk);
+    if (!Number.isFinite(id) || id <= 0) {
+      return NextResponse.json({ error: 'Employee id is required.' }, { status: 400 });
+    }
+
+    const existing = await runtime.DB
+      .prepare('SELECT * FROM employees WHERE id = ? LIMIT 1')
+      .bind(id)
+      .first<Record<string, any>>();
+
+    // Only HR admins edit employees; company admins only within their own company.
+    if (auth.user.role !== 'super_admin' && auth.user.role !== 'company_admin') {
+      return NextResponse.json({ error: 'Only HR admins can edit employees.' }, { status: 403 });
+    }
+    if (!existing || (auth.scope !== null && Number(existing.company_id) !== auth.scope)) {
+      return NextResponse.json({ error: 'Employee not found.' }, { status: 404 });
+    }
+
+    // Employee ID (staff_id): admin-editable, required, unique across all companies.
+    if (body.staffId !== undefined) {
+      const v = String(body.staffId ?? '').trim().slice(0, 30);
+      if (!v) return NextResponse.json({ error: 'Employee ID is required.' }, { status: 400 });
+      if (await runtime.DB.prepare('SELECT 1 FROM employees WHERE staff_id = ? AND id <> ?').bind(v, id).first()) {
+        return NextResponse.json({ error: `Employee ID "${v}" is already used.` }, { status: 409 });
+      }
+      await runtime.DB.prepare('UPDATE employees SET staff_id = ? WHERE id = ?').bind(v, id).run();
+      // Only the Employee ID was sent: stop here so nothing else is reset.
+      if (Object.keys(body).every(k => k === 'id' || k === 'staffId')) {
+        return NextResponse.json({ ok: true, id, staffId: v });
+      }
+    }
+
+    let companyId: number | null = existing.company_id ?? null;
+    if (body.company) {
+      const row = await runtime.DB
+        .prepare('SELECT id FROM companies WHERE name = ? LIMIT 1')
+        .bind(body.company)
+        .first<{ id: number }>();
+      if (!row) return NextResponse.json({ error: `Company "${body.company}" does not exist.` }, { status: 400 });
+      if (auth.scope !== null && row.id !== auth.scope) {
+        return NextResponse.json({ error: 'Only a super admin can move an employee to another company.' }, { status: 403 });
+      }
+      companyId = row.id;
+    }
+    const companyChanged = Number(companyId) !== Number(existing.company_id);
+
+    // The designation must belong to the employee's (new) company.
+    let designationId: number | null = existing.designation_id ?? null;
+    const designationName: string | null = body.designation
+      ? String(body.designation)
+      : companyChanged && designationId
+        ? ((await runtime.DB.prepare('SELECT name FROM designations WHERE id = ?').bind(designationId).first<{ name: string }>())?.name ?? null)
+        : null;
+    if (designationName) {
+      const row = await runtime.DB
+        .prepare('SELECT id FROM designations WHERE name = ? AND company_id = ? LIMIT 1')
+        .bind(designationName, companyId)
+        .first<{ id: number }>();
+      if (row) designationId = row.id;
+    }
+    if (designationId) {
+      const d = await runtime.DB.prepare('SELECT company_id FROM designations WHERE id = ?').bind(designationId).first<{ company_id: number }>();
+      if (!d || Number(d.company_id) !== Number(companyId)) designationId = null;
+    }
+
+    // Marking inactive needs a reason and a performance note (saved in the status history).
+    const wasActive = String(existing.status ?? 'active').toLowerCase() !== 'inactive';
+    const goingInactive = wasActive && String(body.status ?? existing.status ?? 'active').toLowerCase() === 'inactive';
+    const inactivation = goingInactive ? readInactivation(body.inactivation) : null;
+    if (inactivation && !inactivation.ok) return NextResponse.json({ error: inactivation.error }, { status: 400 });
+    // Held assets must be returned/lost, or admin explicitly keeps them pending.
+    if (goingInactive && !body.keepAssets) {
+      const held = await heldAssets(runtime.DB, [id]);
+      if (held.length) {
+        return NextResponse.json({
+          error: `${existing.full_name} still holds ${held.length} asset(s). Return or mark them lost first, or confirm keep pending.`,
+          code: 'HELD_ASSETS',
+          held,
+        }, { status: 409 });
+      }
+    }
+
+    const ec = body.emergencyContact ?? {};
+    const phoneDigits = String(body.phone ?? existing.phone ?? '').replace(/\D/g, '');
+    const whatsappDigits = String(body.whatsapp ?? existing.whatsapp ?? '').replace(/\D/g, '');
+    const ecPhoneDigits = String(ec.phone ?? existing.emergency_phone ?? '').replace(/\D/g, '');
+
+    const whatsappVerified =
+      body.whatsappVerified === 'Verified' ? 1 :
+      body.whatsappVerified === 'Not Verified' ? 2 :
+      0;
+
+    const educationVerified =
+      body.educationVerified === 'Verified' ? 1 :
+      body.educationVerified === 'Rejected' ? 2 :
+      body.educationVerified === 'Pending'  ? 0 :
+      (existing.education_verified ?? 0);
+
+    await runtime.DB.prepare(`
+      UPDATE employees SET
+        full_name = ?,
+        father_name = ?,
+        cnic = ?,
+        date_of_birth = ?,
+        marital_status = ?,
+        address = ?,
+        working_email = ?,
+        business_email = ?,
+        personal_email = ?,
+        phone = ?,
+        whatsapp = ?,
+        whatsapp_verified = ?,
+        teams_id = ?,
+        highest_degree = ?,
+        education_verified = ?,
+        nadra_verified = ?,
+        emergency_name = ?,
+        emergency_relation = ?,
+        emergency_phone = ?,
+        emergency_whatsapp = ?,
+        company_id = ?,
+        designation_id = ?,
+        department = ?,
+        employment_category = ?,
+        joined_at = ?,
+        status = ?
+      WHERE id = ?
+    `).bind(
+      body.name ?? existing.full_name,
+      body.fatherName ?? existing.father_name,
+      body.cnic ?? existing.cnic,
+      body.dob ?? existing.date_of_birth,
+      body.maritalStatus ?? existing.marital_status,
+      body.address ?? existing.address,
+      body.workingEmail ?? existing.working_email,
+      body.workingEmail ?? existing.business_email,
+      body.workingEmail ?? existing.personal_email,
+      phoneDigits,
+      whatsappDigits || null,
+      whatsappVerified,
+      body.teamsId ?? existing.teams_id,
+      body.highestDegree ?? existing.highest_degree,
+      educationVerified,
+      body.nadraVerified === true ? 1 : (body.nadraVerified === false ? 0 : (existing.nadra_verified ?? 0)),
+      ec.name ?? existing.emergency_name,
+      ec.relation ?? existing.emergency_relation,
+      ecPhoneDigits,
+      (ec.whatsapp ?? existing.emergency_whatsapp ?? null),
+      companyId,
+      designationId,
+      body.department ?? existing.department,
+      body.category ?? existing.employment_category,
+      body.joined ?? existing.joined_at,
+      String(body.status ?? existing.status ?? 'active').toLowerCase() === 'inactive' ? 'inactive' : 'active',
+      id
+    ).run();
+
+    // Employee Portal login follows the employee's status (admin logins are not touched).
+    const newStatus = String(body.status ?? existing.status ?? 'active').toLowerCase() === 'inactive' ? 'inactive' : 'active';
+    if (newStatus !== String(existing.status ?? 'active').toLowerCase()) {
+      await recordStatusChange(runtime.DB, [id], newStatus, inactivation && inactivation.ok ? inactivation.value : null,
+        { userId: auth.user.id ?? null, email: auth.user.email ?? null });
+      const now = Date.now();
+      await runtime.DB.prepare(`UPDATE users SET is_active = ?, updated_at = ? WHERE role = 'employee' AND employee_id = ?`)
+        .bind(newStatus === 'active' ? 1 : 0, now, id).run();
+      if (newStatus === 'inactive') {
+        await runtime.DB.prepare(
+          `UPDATE user_sessions SET revoked_at = ? WHERE revoked_at IS NULL
+             AND user_id IN (SELECT id FROM users WHERE role = 'employee' AND employee_id = ?)`,
+        ).bind(now, id).run();
+      }
+    }
+
+    // Keep the employee's login in the same company.
+    if (companyChanged) {
+      await runtime.DB.prepare(`UPDATE users SET company_id = ? WHERE employee_id = ? AND role <> 'super_admin'`).bind(companyId, id).run();
+    }
+
+    return NextResponse.json({ ok: true, id });
+  } catch (err: any) {
+    console.error('[PUT /api/employees]', err);
+    return NextResponse.json(
+      { error: err?.message ?? 'Unable to update employee.' },
+      { status: 500 }
+    );
+  }
+}
+
+/* ---------- DELETE: permanently delete one employee and all their HRM records ---------- */
+export async function DELETE(request: Request) {
+  const auth = await requireAuthD1(request);
+  if (!auth.ok) return auth.response;
+  if (!['super_admin', 'company_admin'].includes(auth.user.role)) {
+    return NextResponse.json({ error: 'Only HR administrators can delete employees.' }, { status: 403 });
+  }
+
+  const url = new URL(request.url);
+  const rawId = url.searchParams.get('id') ?? '';
+  const code = url.searchParams.get('code') ?? '';
+  let row: { id: number; company_id: number; full_name: string } | null = null;
+  if (/^\d+$/.test(rawId)) {
+    row = await runtime.DB.prepare('SELECT id, company_id, full_name FROM employees WHERE id = ?')
+      .bind(Number(rawId)).first<{ id: number; company_id: number; full_name: string }>();
+  }
+  if (!row && (code || rawId)) {
+    row = await runtime.DB.prepare('SELECT id, company_id, full_name FROM employees WHERE employee_code = ? LIMIT 1')
+      .bind(code || rawId).first<{ id: number; company_id: number; full_name: string }>();
+  }
+  if (!row || (auth.scope !== null && row.company_id !== auth.scope)) {
+    return NextResponse.json({ error: 'Employee not found. It may already have been deleted.' }, { status: 404 });
+  }
+  if (auth.user.employeeId === row.id) {
+    return NextResponse.json({ error: 'You cannot delete your own employee record.' }, { status: 409 });
+  }
+  if ((await adminEmployeeIds(runtime.DB, [row.id])).length) {
+    return NextResponse.json({ error: 'This employee has an HR admin login. Remove their admin access first.' }, { status: 409 });
+  }
+
+  try {
+    await deleteEmployees(runtime.DB, [row.id]);
+    return NextResponse.json({ message: `Employee "${row.full_name}" deleted permanently.` });
+  } catch (error) {
+    return NextResponse.json({ error: 'Could not delete employee: ' + ((error as Error)?.message || 'unknown error') }, { status: 500 });
+  }
+}
