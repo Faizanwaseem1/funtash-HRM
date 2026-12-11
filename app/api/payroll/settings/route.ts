@@ -1,9 +1,10 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import { DEFAULT_PAYROLL_POLICY, loadPayrollPolicies, normalizePayrollPolicy, TIME_RE } from '@/app/lib/payroll/policy';
 
-const runtime = env as unknown as { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 type Auth = { user: { id: number; email: string; role: string }; scope: number | null };
 
 function requestedCompany(auth: Auth, raw: unknown) {
@@ -82,8 +83,8 @@ export async function PUT(request: Request) {
   const saveRule = (key: string, value: unknown) => runtime.DB.prepare(
     `INSERT INTO company_rules (company_id, rule_key, rule_value, updated_by, updated_at)
      VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(company_id, rule_key) DO UPDATE SET rule_value = excluded.rule_value,
-       updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+     ON DUPLICATE KEY UPDATE rule_value = VALUES(rule_value),
+       updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)`,
   ).bind(company.companyId, key, JSON.stringify(value), auth.user.email, now);
   try {
     await runtime.DB.batch([

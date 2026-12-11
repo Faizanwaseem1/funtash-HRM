@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import { assignPunchTypes, karachiDay } from '@/app/lib/attendance/punch-types';
@@ -33,7 +34,7 @@ type Row = {
   company_name: string | null;
 };
 
-export async function getPunchFeed(request: Request, db: D1Database) {
+export async function getPunchFeed(request: Request, db: DbClient) {
   const auth = await requireAuthD1(request);
   if (!auth.ok) return auth.response;
 

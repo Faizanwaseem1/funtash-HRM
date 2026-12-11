@@ -110,15 +110,15 @@ export async function PUT(request: Request) {
         smtp_pass_enc, smtp_verified_at, smtp_last_error, updated_by, updated_at,
         inventory_admin_copy, inventory_admin_email)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
-     ON CONFLICT(company_id) DO UPDATE SET
-       sender_name = excluded.sender_name, reply_to = excluded.reply_to, smtp_enabled = excluded.smtp_enabled,
-       smtp_preset = excluded.smtp_preset, smtp_host = excluded.smtp_host, smtp_port = excluded.smtp_port,
-       smtp_security = excluded.smtp_security, smtp_user = excluded.smtp_user, smtp_from = excluded.smtp_from,
-       smtp_pass_enc = COALESCE(excluded.smtp_pass_enc, company_email_settings.smtp_pass_enc),
-       smtp_verified_at = excluded.smtp_verified_at, smtp_last_error = NULL,
-       updated_by = excluded.updated_by, updated_at = excluded.updated_at,
-       inventory_admin_copy = excluded.inventory_admin_copy,
-       inventory_admin_email = excluded.inventory_admin_email`,
+     ON DUPLICATE KEY UPDATE
+       sender_name = VALUES(sender_name), reply_to = VALUES(reply_to), smtp_enabled = VALUES(smtp_enabled),
+       smtp_preset = VALUES(smtp_preset), smtp_host = VALUES(smtp_host), smtp_port = VALUES(smtp_port),
+       smtp_security = VALUES(smtp_security), smtp_user = VALUES(smtp_user), smtp_from = VALUES(smtp_from),
+       smtp_pass_enc = COALESCE(VALUES(smtp_pass_enc), company_email_settings.smtp_pass_enc),
+       smtp_verified_at = VALUES(smtp_verified_at), smtp_last_error = NULL,
+       updated_by = VALUES(updated_by), updated_at = VALUES(updated_at),
+       inventory_admin_copy = VALUES(inventory_admin_copy),
+       inventory_admin_email = VALUES(inventory_admin_email)`,
   ).bind(
     targetId, senderName || null, replyTo || null, smtpEnabled ? 1 : 0, preset, smtpHost || null, smtpPort || null, smtpSecurity,
     smtpUser || null, smtpFrom || null, enc, verifiedAt, g.auth.user.email, Date.now(),
@@ -129,9 +129,10 @@ export async function PUT(request: Request) {
   const copyEnc = passEnc ?? savedEnc;
   await rt.DB.batch([upsert(companyId, passEnc), ...alsoIds.map(id => upsert(id, copyEnc))]);
 
+  const allIds = [companyId, ...alsoIds];
   const names = alsoIds.length
-    ? ((await rt.DB.prepare('SELECT name FROM companies WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name')
-      .bind(JSON.stringify([companyId, ...alsoIds])).all<{ name: string }>()).results ?? []).map(r => r.name)
+    ? ((await rt.DB.prepare(`SELECT name FROM companies WHERE id IN (${allIds.map(() => '?').join(',')}) ORDER BY name`)
+      .bind(...allIds).all<{ name: string }>()).results ?? []).map(r => r.name)
     : [];
   return NextResponse.json({ success: true, verified: smtpEnabled, companies: names, savedCount: 1 + alsoIds.length });
 }

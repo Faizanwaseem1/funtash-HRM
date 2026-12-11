@@ -1,10 +1,11 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import { readInactivation, recordStatusChange } from '@/app/lib/employees/inactivation';
 import { heldAssets } from '@/app/lib/inventory/queries';
 
-const runtime = env as unknown as { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
 const MAX_IDS = 1000;
 
@@ -45,9 +46,10 @@ export async function POST(request: Request) {
 
   // Company admins: only their own company's employees.
   if (auth.scope !== null) {
+    const ph = ids.map(() => '?').join(',');
     const r = await runtime.DB.prepare(
-      'SELECT id FROM employees WHERE company_id = ? AND id IN (SELECT value FROM json_each(?))',
-    ).bind(auth.scope, JSON.stringify(ids)).all<{ id: number }>();
+      `SELECT id FROM employees WHERE company_id = ? AND id IN (${ph})`,
+    ).bind(auth.scope, ...ids).all<{ id: number }>();
     ids = (r.results ?? []).map(x => Number(x.id));
     if (!ids.length) return NextResponse.json({ error: 'None of the selected employees belong to your company.' }, { status: 403 });
   }
@@ -75,12 +77,13 @@ export async function POST(request: Request) {
         }
       }
       const status = action === 'deactivate' ? 'inactive' : 'active';
+      const ph = ids.map(() => '?').join(',');
       const toChange = ((await runtime.DB.prepare(
-        `SELECT id FROM employees WHERE id IN (SELECT value FROM json_each(?)) AND lower(COALESCE(status, 'active')) <> ?`,
-      ).bind(JSON.stringify(ids), status).all<{ id: number }>()).results ?? []).map(r => Number(r.id));
+        `SELECT id FROM employees WHERE id IN (${ph}) AND lower(COALESCE(status, 'active')) <> ?`,
+      ).bind(...ids, status).all<{ id: number }>()).results ?? []).map(r => Number(r.id));
       const res = await runtime.DB.prepare(
-        `UPDATE employees SET status = ? WHERE id IN (SELECT value FROM json_each(?)) AND lower(COALESCE(status, 'active')) <> ?`,
-      ).bind(status, JSON.stringify(ids), status).run();
+        `UPDATE employees SET status = ? WHERE id IN (${ph}) AND lower(COALESCE(status, 'active')) <> ?`,
+      ).bind(status, ...ids, status).run();
       await recordStatusChange(runtime.DB, toChange, status, info && info.ok ? info.value : null,
         { userId: auth.user.id ?? null, email: auth.user.email ?? null });
       // Employee Portal logins follow the employee: inactive = cannot sign in (and signed out now).
@@ -88,12 +91,12 @@ export async function POST(request: Request) {
       const now = Date.now();
       await runtime.DB.batch([
         runtime.DB.prepare(
-          `UPDATE users SET is_active = ?, updated_at = ? WHERE role = 'employee' AND employee_id IN (SELECT value FROM json_each(?))`,
-        ).bind(status === 'active' ? 1 : 0, now, JSON.stringify(ids)),
+          `UPDATE users SET is_active = ?, updated_at = ? WHERE role = 'employee' AND employee_id IN (${ph})`,
+        ).bind(status === 'active' ? 1 : 0, now, ...ids),
         ...(status === 'inactive' ? [runtime.DB.prepare(
           `UPDATE user_sessions SET revoked_at = ? WHERE revoked_at IS NULL
-             AND user_id IN (SELECT id FROM users WHERE role = 'employee' AND employee_id IN (SELECT value FROM json_each(?)))`,
-        ).bind(now, JSON.stringify(ids))] : []),
+             AND user_id IN (SELECT id FROM users WHERE role = 'employee' AND employee_id IN (${ph}))`,
+        ).bind(now, ...ids)] : []),
       ]);
       const changed = Number(res.meta?.changes ?? 0);
       return NextResponse.json({
@@ -120,17 +123,19 @@ export async function POST(request: Request) {
 
     // Move employees, re-link their designation to the same-named one in the new company (or clear it),
     // and move their logins with them, all in one transaction.
+    const ph = ids.map(() => '?').join(',');
     const [res] = await runtime.DB.batch([
       runtime.DB.prepare(
-        `UPDATE employees
-            SET designation_id = (SELECT d2.id FROM designations d1 JOIN designations d2 ON d2.name = d1.name AND d2.company_id = ?
-                                   WHERE d1.id = employees.designation_id LIMIT 1),
-                company_id = ?
-          WHERE id IN (SELECT value FROM json_each(?)) AND COALESCE(company_id, 0) <> ?`,
-      ).bind(company.id, company.id, JSON.stringify(ids), company.id),
+        `UPDATE employees e
+           LEFT JOIN designations d1 ON d1.id = e.designation_id
+           LEFT JOIN designations d2 ON d2.name = d1.name AND d2.company_id = ?
+            SET e.designation_id = d2.id,
+                e.company_id = ?
+          WHERE e.id IN (${ph}) AND COALESCE(e.company_id, 0) <> ?`,
+      ).bind(company.id, company.id, ...ids, company.id),
       runtime.DB.prepare(
-        `UPDATE users SET company_id = ? WHERE employee_id IN (SELECT value FROM json_each(?)) AND role <> 'super_admin'`,
-      ).bind(company.id, JSON.stringify(ids)),
+        `UPDATE users SET company_id = ? WHERE employee_id IN (${ph}) AND role <> 'super_admin'`,
+      ).bind(company.id, ...ids),
     ]);
     const changed = Number(res.meta?.changes ?? 0);
     return NextResponse.json({

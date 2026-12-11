@@ -1,4 +1,4 @@
-import { getDb } from '@/db';
+import { getDb, type DbClient } from '@/db';
 import { users } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import {
@@ -9,7 +9,7 @@ import {
 } from './session';
 import { verifyCsrf } from './csrf';
 import { allowed, loadAccess, logActivity, ruleFor, type Access } from './access';
-import { env } from 'cloudflare:workers';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 
 export type AuthUser = {
   id: number;
@@ -145,7 +145,7 @@ export async function requireAuth(
 
 async function employeeCompany(employeeId: number | null) {
   if (!employeeId) return null;
-  const row = await (env as unknown as { DB: D1Database }).DB.prepare('SELECT company_id FROM employees WHERE id = ?')
+  const row = await (getRuntimeEnv() as unknown as { DB: DbClient }).DB.prepare('SELECT company_id FROM employees WHERE id = ?')
     .bind(employeeId).first<{ company_id: number }>().catch(() => null);
   return row?.company_id == null ? null : Number(row.company_id);
 }

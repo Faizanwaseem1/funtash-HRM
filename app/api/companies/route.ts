@@ -9,7 +9,7 @@ const PRIMARY_KEY = 'primary_company_id';
 /** Primary company: the one chosen by the admin (saved in app_settings), else the oldest company. */
 async function primaryCompanyId() {
   const saved = await rt.DB.prepare(
-    'SELECT c.id FROM app_settings s JOIN companies c ON c.id = CAST(s.value AS INTEGER) WHERE s.key = ?',
+    'SELECT c.id FROM app_settings s JOIN companies c ON c.id = CAST(s.value AS SIGNED) WHERE s.key = ?',
   ).bind(PRIMARY_KEY).first<{ id: number }>().catch(() => null);
   if (saved?.id) return Number(saved.id);
   const row = await rt.DB.prepare('SELECT MIN(id) AS id FROM companies').first<{ id: number | null }>();
@@ -17,7 +17,7 @@ async function primaryCompanyId() {
 }
 
 async function setPrimary(id: number) {
-  await rt.DB.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+  await rt.DB.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)')
     .bind(PRIMARY_KEY, String(id)).run();
 }
 
@@ -206,11 +206,12 @@ export async function DELETE(request: Request) {
 
   // 1) Its logins (and everything hanging off them).
   if (logins.length) {
-    const ids = JSON.stringify(logins.map(l => l.id));
+    const loginIds = logins.map(l => l.id);
+    const ph = loginIds.map(() => '?').join(',');
     for (const t of ['user_sessions WHERE user_id', 'password_resets WHERE user_id', 'leave_approvers WHERE approver_user_id', 'notifications WHERE user_id']) {
-      await tryRun(`DELETE FROM ${t} IN (SELECT value FROM json_each(?))`, ids);
+      await tryRun(`DELETE FROM ${t} IN (${ph})`, ...loginIds);
     }
-    await tryRun('DELETE FROM users WHERE id IN (SELECT value FROM json_each(?))', ids);
+    await tryRun(`DELETE FROM users WHERE id IN (${ph})`, ...loginIds);
   }
 
   // 2) Rows that hang off company records (not via company_id).
@@ -221,10 +222,9 @@ export async function DELETE(request: Request) {
   let tables: string[] = [];
   try {
     tables = (await rt.DB.prepare(
-      `SELECT m.name FROM sqlite_master m
-        WHERE m.type = 'table' AND m.name NOT IN ('companies', 'employees', 'users', 'biometric_devices')
-          AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' AND m.name <> 'd1_migrations'
-          AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) p WHERE p.name = 'company_id')`,
+      `SELECT table_name AS name FROM information_schema.columns
+        WHERE table_schema = DATABASE() AND column_name = 'company_id'
+          AND table_name NOT IN ('companies', 'employees', 'users', 'biometric_devices', 'd1_migrations')`,
     ).all<{ name: string }>()).results.map(r => r.name);
   } catch {
     tables = ['eod_report_recipients', 'eod_report_settings', 'eod_report_log', 'company_email_settings', 'company_rules', 'holidays',
@@ -233,7 +233,7 @@ export async function DELETE(request: Request) {
   let pending = tables;
   for (let pass = 0; pass < 4 && pending.length; pass++) {
     const failed: string[] = [];
-    for (const t of pending) if (!(await tryRun(`DELETE FROM "${t.replace(/"/g, '')}" WHERE company_id = ?`, id))) failed.push(t);
+    for (const t of pending) if (!(await tryRun(`DELETE FROM \`${t.replace(/`/g, '')}\` WHERE company_id = ?`, id))) failed.push(t);
     pending = failed;
   }
   await tryRun("DELETE FROM app_settings WHERE key = 'primary_company_id' AND value = ?", String(id));

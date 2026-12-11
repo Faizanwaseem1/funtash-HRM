@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb } from '@/db';
+import { getDb, getPool } from '@/db';
 import { employees, leaveBalances, leaveRequests, leaveTypes } from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { requireAuth } from '@/app/lib/auth/guard';
 import { approversFor, getOrCreateBalance } from '@/app/lib/leave/helpers';
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireAuth(req);
   if (!guard.ok) return guard.response;
 
-  const id = Number(params.id);
+  const { id: rawId } = await params;
+  const id = Number(rawId);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const db = getDb();
@@ -68,30 +69,52 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
     const now = Date.now();
     const bookedField = request.status === 'pending' ? 'pending' : 'used';
-    const [, requestResult, auditResult] = await db.$client.batch([
-      db.$client.prepare(`UPDATE leave_balances SET ${bookedField} = ${bookedField} + ?, updated_at = ?
-        WHERE id = ? AND entitled - used - pending >= ?`)
-        .bind(amount, now, balance.id, amount),
-      db.$client.prepare(`UPDATE leave_requests
-        SET leave_type = ?, leave_type_id = ?, paid_days = paid_days + ?, unpaid_days = unpaid_days - ?
-        WHERE id = ? AND status = ? AND unpaid_days >= ? AND changes() = 1
-        RETURNING id`)
-        .bind(paidType.code, paidType.id, amount, amount, id, request.status, amount),
-      db.$client.prepare(`INSERT INTO leave_balance_audits
-        (company_id, employee_id, leave_balance_id, leave_request_id, action, reason, actor_user_id, actor_email,
-         before_entitled, after_entitled, before_used, after_used, before_pending, after_pending,
-         before_paid_days, after_paid_days, before_unpaid_days, after_unpaid_days, created_at)
-        SELECT ?, ?, ?, ?, 'convert_unpaid_to_paid', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        WHERE changes() = 1 RETURNING id`)
-        .bind(request.companyId, request.employeeId, balance.id, id, reason, user.id, user.email,
-          balance.entitled, balance.entitled, balance.used,
-          request.status === 'approved' ? balance.used + amount : balance.used,
-          balance.pending, request.status === 'pending' ? balance.pending + amount : balance.pending,
-          request.paidDays, request.paidDays + amount, request.unpaidDays, request.unpaidDays - amount, now),
-    ]);
-    const changed = (requestResult as D1Result<{ id: number }>).results?.[0]?.id;
-    const auditId = (auditResult as D1Result<{ id: number }>).results?.[0]?.id;
-    if (!changed || !auditId) return NextResponse.json({ error: 'Balance or request changed. Refresh and retry.' }, { status: 409 });
+    let ok = false;
+    const conn = await getPool().getConnection();
+    try {
+      await conn.beginTransaction();
+      const [balRes] = await conn.query(
+        `UPDATE leave_balances SET ${bookedField} = ${bookedField} + ?, updated_at = ?
+         WHERE id = ? AND entitled - used - pending >= ?`,
+        [amount, now, balance.id, amount],
+      );
+      if (((balRes as { affectedRows?: number }).affectedRows ?? 0) !== 1) {
+        await conn.rollback();
+      } else {
+        const [reqRes] = await conn.query(
+          `UPDATE leave_requests
+           SET leave_type = ?, leave_type_id = ?, paid_days = paid_days + ?, unpaid_days = unpaid_days - ?
+           WHERE id = ? AND status = ? AND unpaid_days >= ?`,
+          [paidType.code, paidType.id, amount, amount, id, request.status, amount],
+        );
+        if (((reqRes as { affectedRows?: number }).affectedRows ?? 0) !== 1) {
+          await conn.rollback();
+        } else {
+          await conn.query(
+            `INSERT INTO leave_balance_audits
+              (company_id, employee_id, leave_balance_id, leave_request_id, action, reason, actor_user_id, actor_email,
+               before_entitled, after_entitled, before_used, after_used, before_pending, after_pending,
+               before_paid_days, after_paid_days, before_unpaid_days, after_unpaid_days, created_at)
+             VALUES (?, ?, ?, ?, 'convert_unpaid_to_paid', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              request.companyId, request.employeeId, balance.id, id, reason, user.id, user.email,
+              balance.entitled, balance.entitled, balance.used,
+              request.status === 'approved' ? balance.used + amount : balance.used,
+              balance.pending, request.status === 'pending' ? balance.pending + amount : balance.pending,
+              request.paidDays, request.paidDays + amount, request.unpaidDays, request.unpaidDays - amount, now,
+            ],
+          );
+          await conn.commit();
+          ok = true;
+        }
+      }
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+    if (!ok) return NextResponse.json({ error: 'Balance or request changed. Refresh and retry.' }, { status: 409 });
     return NextResponse.json({ success: true, paidDays: request.paidDays + amount, unpaidDays: request.unpaidDays - amount });
   }
 
@@ -118,38 +141,62 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const now = Date.now();
   const reviewedStatus = status as 'approved' | 'rejected' | 'cancelled';
   if (balance && request.paidDays > 0) {
-    const balanceUpdate = reviewedStatus === 'approved'
-      ? db.$client.prepare(`UPDATE leave_balances SET pending = pending - ?, used = used + ?, updated_at = ? WHERE id = ? AND pending >= ?`)
-        .bind(request.paidDays, request.paidDays, now, balance.id, request.paidDays)
-      : db.$client.prepare(`UPDATE leave_balances SET pending = pending - ?, updated_at = ? WHERE id = ? AND pending >= ?`)
-        .bind(request.paidDays, now, balance.id, request.paidDays);
-    const [, requestResult, auditResult] = await db.$client.batch([
-      balanceUpdate,
-      db.$client.prepare(`UPDATE leave_requests SET status = ?, reviewed_by = ?, reviewed_at = ?
-        WHERE id = ? AND status = 'pending' AND changes() = 1 RETURNING id`)
-        .bind(reviewedStatus, user.email, now, id),
-      db.$client.prepare(`INSERT INTO leave_balance_audits
-        (company_id, employee_id, leave_balance_id, leave_request_id, action, reason, actor_user_id, actor_email,
-         before_entitled, after_entitled, before_used, after_used, before_pending, after_pending,
-         before_paid_days, after_paid_days, before_unpaid_days, after_unpaid_days, created_at)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        WHERE changes() = 1 RETURNING id`)
-        .bind(request.companyId, request.employeeId, balance.id, id, `request_${reviewedStatus}`,
-          typeof body.comment === 'string' && body.comment.trim() ? body.comment.trim() : `Leave request ${reviewedStatus}`,
-          user.id, user.email, balance.entitled, balance.entitled, balance.used,
-          reviewedStatus === 'approved' ? balance.used + request.paidDays : balance.used,
-          balance.pending, balance.pending - request.paidDays, request.paidDays, request.paidDays,
-          request.unpaidDays, request.unpaidDays, now),
-    ]);
-    const updatedId = (requestResult as D1Result<{ id: number }>).results?.[0]?.id;
-    const auditId = (auditResult as D1Result<{ id: number }>).results?.[0]?.id;
-    if (!updatedId || !auditId) return NextResponse.json({ error: 'The request or balance changed. Refresh and retry.' }, { status: 409 });
+    let ok = false;
+    const conn = await getPool().getConnection();
+    try {
+      await conn.beginTransaction();
+      const [balRes] = reviewedStatus === 'approved'
+        ? await conn.query(
+          `UPDATE leave_balances SET pending = pending - ?, used = used + ?, updated_at = ? WHERE id = ? AND pending >= ?`,
+          [request.paidDays, request.paidDays, now, balance.id, request.paidDays],
+        )
+        : await conn.query(
+          `UPDATE leave_balances SET pending = pending - ?, updated_at = ? WHERE id = ? AND pending >= ?`,
+          [request.paidDays, now, balance.id, request.paidDays],
+        );
+      if (((balRes as { affectedRows?: number }).affectedRows ?? 0) !== 1) {
+        await conn.rollback();
+      } else {
+        const [reqRes] = await conn.query(
+          `UPDATE leave_requests SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'`,
+          [reviewedStatus, user.email, now, id],
+        );
+        if (((reqRes as { affectedRows?: number }).affectedRows ?? 0) !== 1) {
+          await conn.rollback();
+        } else {
+          await conn.query(
+            `INSERT INTO leave_balance_audits
+              (company_id, employee_id, leave_balance_id, leave_request_id, action, reason, actor_user_id, actor_email,
+               before_entitled, after_entitled, before_used, after_used, before_pending, after_pending,
+               before_paid_days, after_paid_days, before_unpaid_days, after_unpaid_days, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              request.companyId, request.employeeId, balance.id, id, `request_${reviewedStatus}`,
+              typeof body.comment === 'string' && body.comment.trim() ? body.comment.trim() : `Leave request ${reviewedStatus}`,
+              user.id, user.email, balance.entitled, balance.entitled, balance.used,
+              reviewedStatus === 'approved' ? balance.used + request.paidDays : balance.used,
+              balance.pending, balance.pending - request.paidDays, request.paidDays, request.paidDays,
+              request.unpaidDays, request.unpaidDays, now,
+            ],
+          );
+          await conn.commit();
+          ok = true;
+        }
+      }
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+    if (!ok) return NextResponse.json({ error: 'The request or balance changed. Refresh and retry.' }, { status: 409 });
   } else {
-    const updated = await db.update(leaveRequests)
+    const [updated] = await db.update(leaveRequests)
       .set({ status: reviewedStatus, reviewedBy: user.email, reviewedAt: new Date(now) })
-      .where(and(eq(leaveRequests.id, id), eq(leaveRequests.status, 'pending')))
-      .returning({ id: leaveRequests.id });
-    if (!updated[0]) return NextResponse.json({ error: 'The request changed. Refresh and retry.' }, { status: 409 });
+      .where(and(eq(leaveRequests.id, id), eq(leaveRequests.status, 'pending')));
+    if (!(updated as { affectedRows?: number }).affectedRows) {
+      return NextResponse.json({ error: 'The request changed. Refresh and retry.' }, { status: 409 });
+    }
   }
 
   return NextResponse.json({ success: true, status: reviewedStatus });

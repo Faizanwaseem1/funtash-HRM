@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 /**
  * Company email sender.
  *  - Default: the platform account (Resend / server SMTP) set up once by the HRM owner. Each company picks
@@ -8,7 +9,7 @@
 import { MailMessage, SmtpConfig, friendlySmtpError, smtpSendEach } from './smtp';
 
 export type PlatformEmailEnv = {
-  DB: D1Database;
+  DB: DbClient;
   RESEND_API_KEY?: string;
   COMMUNICATION_SENDER_NAME?: string;
   COMMUNICATION_SENDER_EMAIL?: string;
@@ -105,7 +106,7 @@ export async function decryptSecret(env: PlatformEmailEnv, stored: string) {
 
 /* ------------------------------------------------------------------ settings */
 
-export async function getSender(db: D1Database, companyId: number): Promise<SenderSettings> {
+export async function getSender(db: DbClient, companyId: number): Promise<SenderSettings> {
   let row: Record<string, unknown> | null = null;
   try {
     row = await db.prepare('SELECT * FROM company_email_settings WHERE company_id = ?').bind(companyId).first<Record<string, unknown>>();

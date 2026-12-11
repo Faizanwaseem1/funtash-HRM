@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
       createdAt: now,
       updatedAt: now,
     })
-    .returning({ id: leaveTypes.id });
+    .$returningId();
 
   return NextResponse.json({ success: true, id: insert[0]?.id });
 }

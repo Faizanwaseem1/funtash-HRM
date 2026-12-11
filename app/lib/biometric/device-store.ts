@@ -1,9 +1,10 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuth, type AuthUser } from '@/app/lib/auth/guard';
 
-export const runtime = env as unknown as {
-  DB: D1Database;
+export const runtime = getRuntimeEnv() as unknown as {
+  DB: DbClient;
   BIOMETRIC_DEVICE_SECRET?: string;
   BIOMETRIC_DEVICE_KEY?: string;
 };

@@ -1,9 +1,10 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/app/lib/auth/guard';
 import { PAGES } from '@/app/lib/auth/access';
 
-const db = () => (env as unknown as { DB: D1Database }).DB;
+const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 
 /** Super admin only (also enforced in guard.ts). */
 async function superOnly(request: Request) {

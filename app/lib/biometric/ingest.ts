@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 /**
  * Saves punches sent by the office connector (POST /api/biometric/punch).
  *
@@ -14,7 +15,7 @@ import { classifyPunch } from '@/app/lib/attendance/classify';
 import { DEFAULT_PAYROLL_POLICY, loadPayrollPolicies } from '@/app/lib/payroll/policy';
 
 /** Work date for a punch with the company's shift (overnight shifts belong to their start date). Cached per company. */
-function scheduleLoader(db: D1Database) {
+function scheduleLoader(db: DbClient) {
   const cache = new Map<number, Promise<PunchSchedule>>();
   return (companyId: number) => {
     let hit = cache.get(companyId);
@@ -68,7 +69,7 @@ export function eventIdFor(deviceUserId: string, at: number) {
   return `${String(deviceUserId).trim()}:${new Date(at).toISOString()}`;
 }
 
-export async function ingestPunches(db: D1Database, device: DeviceRow, incoming: IncomingPunch[]): Promise<IngestResult> {
+export async function ingestPunches(db: DbClient, device: DeviceRow, incoming: IncomingPunch[]): Promise<IngestResult> {
   const now = Date.now();
   const result: IngestResult = { received: incoming.length, imported: 0, duplicates: 0, skipped: 0, unmatched: 0, createdEmployees: 0 };
 
@@ -148,7 +149,7 @@ export async function ingestPunches(db: D1Database, device: DeviceRow, incoming:
 
     const empCode = `ZK-${code}`;
     await db.prepare(
-      `INSERT OR IGNORE INTO employees
+      `INSERT IGNORE INTO employees
          (employee_code, company_id, full_name, father_name, cnic, date_of_birth, address, personal_email, phone,
           emergency_name, emergency_relation, emergency_phone, joined_at, status, created_at, biometric_code, working_email, employment_category)
        VALUES (?, ?, ?, 'Pending', ?, '1900-01-01', 'Pending', ?, 'Pending', 'Pending', 'Pending', 'Pending', ?, ?, ?, ?, '', 'Permanent')`,
@@ -176,7 +177,7 @@ export async function ingestPunches(db: D1Database, device: DeviceRow, incoming:
     const emp = empByCode.get(p.code);
     if (!emp) result.unmatched++;
     return db.prepare(
-      `INSERT OR IGNORE INTO biometric_punches
+      `INSERT IGNORE INTO biometric_punches
          (device_event_id, device_id, employee_id, biometric_code, punched_at, punch_type, confidence, recognition_status, received_at)
        VALUES (?, ?, ?, ?, ?, 'IN', NULL, ?, ?)`,
     ).bind(p.eventId, device.id, emp?.id ?? null, p.code, p.at, emp ? 'recognized' : 'unmatched', now);
@@ -208,7 +209,7 @@ export async function ingestPunches(db: D1Database, device: DeviceRow, incoming:
 }
 
 /** Recomputes punch_type for the day's punches and upserts the legacy attendance row. */
-async function rebuildDay(db: D1Database, employeeId: number, companyId: number, workDate: string, schedule: PunchSchedule) {
+async function rebuildDay(db: DbClient, employeeId: number, companyId: number, workDate: string, schedule: PunchSchedule) {
   // Load the calendar day plus the next morning (covers overnight shifts); keep only this work date.
   const start = Date.parse(`${workDate}T00:00:00+05:00`);
   const r = await db.prepare(
@@ -233,8 +234,8 @@ async function rebuildDay(db: D1Database, employeeId: number, companyId: number,
   await db.prepare(
     `INSERT INTO attendance (employee_id, work_date, start_at, end_at, break_minutes, late_minutes, absent_minutes, overtime_minutes, payable_minutes, status, device_id)
      VALUES (?, ?, ?, ?, 60, ?, 0, 0, ?, ?, ?)
-     ON CONFLICT(employee_id, work_date) DO UPDATE SET
-       start_at = excluded.start_at, end_at = excluded.end_at, late_minutes = excluded.late_minutes,
-       payable_minutes = excluded.payable_minutes, status = excluded.status, device_id = excluded.device_id`,
+     ON DUPLICATE KEY UPDATE
+       start_at = VALUES(start_at), end_at = VALUES(end_at), late_minutes = VALUES(late_minutes),
+       payable_minutes = VALUES(payable_minutes), status = VALUES(status), device_id = VALUES(device_id)`,
   ).bind(employeeId, workDate, startAt, endAt, cls.lateMinutes, worked, status, first.device_id).run();
 }

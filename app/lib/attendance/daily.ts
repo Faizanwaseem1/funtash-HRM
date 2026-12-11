@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 /**
  * Day-by-day attendance for one or more employees, built STRAIGHT FROM THE BIOMETRIC PUNCHES plus
  * HR corrections. This is the single source used by payroll, the Employee Inspector, the daily email
@@ -131,7 +132,7 @@ function chunks<T>(list: T[], size: number) {
   return out;
 }
 
-export async function graceMinutes(db: D1Database) {
+export async function graceMinutes(db: DbClient) {
   try {
     const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'grace_period_minutes'").first<{ value: string }>();
     const n = Number(row?.value);
@@ -141,7 +142,7 @@ export async function graceMinutes(db: D1Database) {
   }
 }
 
-async function companyRules(db: D1Database, companyIds: number[]) {
+async function companyRules(db: DbClient, companyIds: number[]) {
   const weekend = new Map<number, number[]>();
   if (!companyIds.length) return { weekend };
   try {
@@ -221,7 +222,7 @@ function scheduledTimeMs(date: string, hhmm: string, policy: PayrollPolicy) {
  * The caller is responsible for checking that the user may see these employees.
  */
 export async function buildDailyAttendance(
-  db: D1Database,
+  db: DbClient,
   employeeIds: number[],
   from: string,
   to: string,

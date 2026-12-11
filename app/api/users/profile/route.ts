@@ -1,8 +1,9 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { forbidden, requireUserAdmin } from '@/app/lib/auth/users-admin';
 
-const db = () => (env as unknown as { DB: D1Database }).DB;
+const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 const clean = (v: unknown, max = 80) => String(v ?? '').trim().slice(0, max) || null;
 
 /**

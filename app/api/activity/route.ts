@@ -1,8 +1,9 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/app/lib/auth/guard';
 
-const db = () => (env as unknown as { DB: D1Database }).DB;
+const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**

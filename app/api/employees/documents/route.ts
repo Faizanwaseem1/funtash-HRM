@@ -1,8 +1,9 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { fetchFileResponse } from '@/app/lib/fileStorage';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 
-const runtime = env as unknown as { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
 /**
  * GET /api/employees/documents?key=...&download=1

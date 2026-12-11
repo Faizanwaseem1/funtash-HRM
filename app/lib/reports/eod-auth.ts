@@ -1,9 +1,9 @@
-import { env } from 'cloudflare:workers';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1, type D1AuthOk } from '@/app/lib/auth/d1-guard';
 import type { EodRuntime } from './eod';
 
-export const eodRuntime = env as unknown as EodRuntime;
+export const eodRuntime = getRuntimeEnv() as unknown as EodRuntime;
 
 /** HR admins only. Company admins are limited to their own company. */
 export async function requireReportAdmin(request: Request): Promise<{ auth: D1AuthOk } | { response: Response }> {

@@ -1,21 +1,22 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 
-const runtime = env as unknown as {
-  DB?: D1Database;
+const runtime = getRuntimeEnv() as unknown as {
+  DB?: DbClient;
   GROQ_API_KEY?: string;
   NOTES_HELPER_SECRET?: string;
 };
 
-async function ensureTable(db: D1Database) {
+async function ensureTable(db: DbClient) {
   try {
     await db.prepare(`
       CREATE TABLE IF NOT EXISTS capture_sessions (
-        id TEXT PRIMARY KEY,
-        meeting_name TEXT NOT NULL,
-        running_transcript TEXT NOT NULL DEFAULT '',
-        started_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
+        id VARCHAR(191) PRIMARY KEY,
+        meeting_name VARCHAR(255) NOT NULL,
+        running_transcript LONGTEXT NOT NULL,
+        started_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
       )
     `).run();
   } catch (err) {

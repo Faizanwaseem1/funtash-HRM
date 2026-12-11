@@ -64,8 +64,7 @@ export async function PUT(req: NextRequest) {
       ruleValue: valueJson,
       updatedBy: guard.ctx.user.email,
       updatedAt: now,
-    }).onConflictDoUpdate({
-      target: [companyRules.companyId, companyRules.ruleKey],
+    }).onDuplicateKeyUpdate({
       set: { ruleValue: valueJson, updatedBy: guard.ctx.user.email, updatedAt: now },
     });
 

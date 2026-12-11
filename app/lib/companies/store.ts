@@ -1,8 +1,9 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuth, type AuthUser } from '@/app/lib/auth/guard';
 
-export const companyRuntime = env as unknown as { DB: D1Database };
+export const companyRuntime = getRuntimeEnv() as unknown as { DB: DbClient };
 
 /** Logged-in users only. GET skips CSRF; changes require the CSRF header (sent by apiFetch). */
 export async function requireCompanyUser(request: Request) {

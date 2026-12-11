@@ -1,5 +1,6 @@
+import type { DbClient } from '@/db';
 import { FEATURES, featureOff } from '@/app/lib/features';
-import { env } from 'cloudflare:workers';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 
 /* Retry Gemini up to 3 times on transient errors (503 / 429 / 500) */
@@ -44,40 +45,34 @@ async function fetchGeminiWithRetry(url: string, body: any): Promise<Response> {
   return lastRes!;
 }
 
-const runtime = env as unknown as {
-  DB?: D1Database;
+const runtime = getRuntimeEnv() as unknown as {
+  DB?: DbClient;
 };
 
-async function ensureTable(db: D1Database) {
+async function ensureTable(db: DbClient) {
   try {
     await db.prepare(`
       CREATE TABLE IF NOT EXISTS meeting_notes (
-        id TEXT PRIMARY KEY,
-        room_code TEXT NOT NULL,
-        meeting_title TEXT NOT NULL,
-        organizer TEXT NOT NULL DEFAULT 'Host',
-        participants TEXT NOT NULL DEFAULT '[]',
-        language TEXT NOT NULL DEFAULT 'English',
+        id VARCHAR(191) PRIMARY KEY,
+        room_code VARCHAR(191) NOT NULL,
+        meeting_title VARCHAR(255) NOT NULL,
+        organizer VARCHAR(191) NOT NULL DEFAULT 'Host',
+        participants VARCHAR(2048) NOT NULL DEFAULT '[]',
+        language VARCHAR(64) NOT NULL DEFAULT 'English',
         summary TEXT,
         discussion_topics TEXT,
         decisions TEXT,
         action_items TEXT,
         next_steps TEXT,
-        raw_transcript TEXT,
-        formatted_mom TEXT NOT NULL,
-        duration TEXT,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
+        raw_transcript LONGTEXT,
+        formatted_mom LONGTEXT NOT NULL,
+        duration VARCHAR(64),
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        INDEX idx_meeting_notes_room (room_code),
+        INDEX idx_meeting_notes_created (created_at)
       )
     `).run();
-
-    await db.prepare(
-      `CREATE INDEX IF NOT EXISTS idx_meeting_notes_room ON meeting_notes(room_code)`
-    ).run();
-
-    await db.prepare(
-      `CREATE INDEX IF NOT EXISTS idx_meeting_notes_created ON meeting_notes(created_at)`
-    ).run();
   } catch (err) {
     console.warn('Error ensuring meeting_notes table in D1:', err);
   }
@@ -800,14 +795,14 @@ CRITICAL RULES:
             summary, discussion_topics, decisions, action_items, next_steps,
             raw_transcript, formatted_mom, duration, created_at, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(id) DO UPDATE SET
-            formatted_mom = excluded.formatted_mom,
-            summary = excluded.summary,
-            discussion_topics = excluded.discussion_topics,
-            decisions = excluded.decisions,
-            action_items = excluded.action_items,
-            next_steps = excluded.next_steps,
-            updated_at = excluded.updated_at
+          ON DUPLICATE KEY UPDATE
+            formatted_mom = VALUES(formatted_mom),
+            summary = VALUES(summary),
+            discussion_topics = VALUES(discussion_topics),
+            decisions = VALUES(decisions),
+            action_items = VALUES(action_items),
+            next_steps = VALUES(next_steps),
+            updated_at = VALUES(updated_at)
         `).bind(
           noteId,
           meetingCode,

@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 import { NextResponse } from 'next/server';
 
 /**
@@ -28,7 +29,7 @@ export type DeviceFilterResult =
 /**
  * @param scope  the signed-in user's company id, or null for a super admin (sees every company).
  */
-export async function readDeviceFilter(db: D1Database, url: URL, scope: number | null): Promise<DeviceFilterResult> {
+export async function readDeviceFilter(db: DbClient, url: URL, scope: number | null): Promise<DeviceFilterResult> {
   const raw = String(url.searchParams.get('deviceId') ?? '').trim();
   if (!raw || raw.toLowerCase() === 'all') return { ok: true, device: null };
 
@@ -73,7 +74,7 @@ export function employeeOnDeviceCondition(device: DeviceFilter, alias = 'e'): { 
 }
 
 /** Ids of every employee on this device (any status). Used to narrow lists the routes build in code. */
-export async function employeeIdsOnDevice(db: D1Database, device: DeviceFilter): Promise<Set<number>> {
+export async function employeeIdsOnDevice(db: DbClient, device: DeviceFilter): Promise<Set<number>> {
   const cond = employeeOnDeviceCondition(device, 'e');
   const rows = await db
     .prepare(`SELECT e.id FROM employees e WHERE ${cond.sql}`)

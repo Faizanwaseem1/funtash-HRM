@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 /**
  * Roles & page access (Users & Access → Roles), enforced on the server for every API call in guard.ts.
  *
@@ -10,9 +11,9 @@
  *  - Every add / edit / delete made by a company admin or a role user is written to activity_log
  *    (super admin broadcasts too). Secrets, tokens and file contents are never stored.
  */
-import { env } from 'cloudflare:workers';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 
-const db = () => (env as unknown as { DB: D1Database }).DB;
+const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 
 /** Pages a role can be given. Video Meetings and Users & Access are never grantable. */
 export const PAGES = [

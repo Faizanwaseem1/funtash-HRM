@@ -1,10 +1,11 @@
+import 'dotenv/config';
 import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
-  out: './drizzle',
+  out: './drizzle-mysql',
   schema: './db/schema.ts',
-  dialect: 'sqlite',
+  dialect: 'mysql',
   dbCredentials: {
-    url: 'file:./.wrangler/state/v3/d1/miniflare-D1DatabaseObject/27f107023520f4a218f46ceac2dc46672f693e61977fd2eb08f514c0764f9935.sqlite',
+    url: process.env.DATABASE_URL || 'mysql://root:@localhost:3306/hrm_db',
   },
 });

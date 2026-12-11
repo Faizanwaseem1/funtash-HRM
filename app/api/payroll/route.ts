@@ -1,11 +1,12 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1, type D1AuthOk } from '@/app/lib/auth/d1-guard';
 import { MONTH_RE, audit, buildPayroll } from '@/app/lib/payroll/engine';
 import { employeeIdsOnDevice, readDeviceFilter } from '@/app/lib/biometric/device-filter';
 import { applyLoans, recordRepayments, undoRepayments } from '@/app/lib/payroll/loans';
 
-const runtime = env as unknown as { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
 function currentMonthPk() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit' }).format(new Date());
@@ -92,8 +93,8 @@ async function monthRecord(employeeId: number, month: string) {
 /** Creates the month's draft record if missing (placeholders; drafts are always recalculated). */
 async function ensureDraft(employeeId: number, month: string) {
   await runtime.DB.prepare(
-    `INSERT INTO salary_records (employee_id, payroll_month, basic_salary, net_salary, status)
-     VALUES (?, ?, 0, 0, 'draft') ON CONFLICT(employee_id, payroll_month) DO NOTHING`,
+    `INSERT IGNORE INTO salary_records (employee_id, payroll_month, basic_salary, net_salary, status)
+     VALUES (?, ?, 0, 0, 'draft')`,
   ).bind(employeeId, month).run();
 }
 

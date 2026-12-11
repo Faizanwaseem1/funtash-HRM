@@ -1,9 +1,10 @@
+import type { DbClient } from '@/db';
 /**
  * Inventory allocate / return emails + in-app notifications.
  * Emails use the same company sender as announcements (sendCompanyEmail).
  * Never throws for mail failure — callers should already have committed DB writes.
  */
-import { waitUntil } from 'cloudflare:workers';
+import { waitUntil } from '@/app/lib/runtime';
 import { sendCompanyEmail, type PlatformEmailEnv, type SendOutcome } from '@/app/lib/email/sender';
 
 const EMAIL_RE = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]{2,}$/;
@@ -191,7 +192,7 @@ ${p.notes ? `<p style="margin:4px 0 0;font-size:13px;color:#334155"><b>Notes:</b
   return { subject, text, html };
 }
 
-async function adminCopyAddress(db: D1Database, companyId: number) {
+async function adminCopyAddress(db: DbClient, companyId: number) {
   try {
     const row = await db
       .prepare(
@@ -208,7 +209,7 @@ async function adminCopyAddress(db: D1Database, companyId: number) {
 }
 
 async function insertNotification(
-  db: D1Database,
+  db: DbClient,
   opts: {
     employeeId: number;
     kind: 'inventory_allocated' | 'inventory_returned';

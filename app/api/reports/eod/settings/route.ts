@@ -67,10 +67,10 @@ export async function PUT(request: Request) {
     rt.DB.prepare(
       `INSERT INTO eod_report_settings (company_id, enabled, send_time, send_time_2, timezone, send_on_non_working_days, updated_by, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(company_id) DO UPDATE SET enabled = excluded.enabled, send_time = excluded.send_time, send_time_2 = excluded.send_time_2,
-         timezone = excluded.timezone,
-         send_on_non_working_days = excluded.send_on_non_working_days,
-         updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+       ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), send_time = VALUES(send_time), send_time_2 = VALUES(send_time_2),
+         timezone = VALUES(timezone),
+         send_on_non_working_days = VALUES(send_on_non_working_days),
+         updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)`,
     ).bind(companyId, enabled ? 1 : 0, sendTime, sendTime2 || null, timezone, body.sendOnNonWorkingDays ? 1 : 0, g.auth.user.email, now),
     rt.DB.prepare('DELETE FROM eod_report_recipients WHERE company_id = ?').bind(companyId),
     ...recipients.map(email =>

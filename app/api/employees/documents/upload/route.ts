@@ -1,9 +1,10 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { saveFile } from '@/app/lib/fileStorage';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 
-const runtime = env as unknown as { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
 /** POST /api/employees/documents/upload — HR admins only, and only for employees of their company. */
 export async function POST(request: Request) {

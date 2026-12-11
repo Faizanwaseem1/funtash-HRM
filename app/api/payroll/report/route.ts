@@ -1,9 +1,10 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import { MONTH_RE } from '@/app/lib/payroll/engine';
 
-const runtime = env as unknown as { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
 const monthsBetween = (a: string, b: string) => {
   const [y1, m1] = a.split('-').map(Number);

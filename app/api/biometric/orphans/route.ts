@@ -44,23 +44,31 @@ export async function POST(request: Request) {
   if (!ids.length) return NextResponse.json({ error: 'Select at least one employee.' }, { status: 400 });
 
   const scope = companyScope(guard.ctx.user);
+  const idPlaceholders = ids.map(() => '?').join(',');
   const allowed = await runtime.DB.prepare(
-    ORPHANS + ' AND e.id IN (SELECT value FROM json_each(?))' + (scope == null ? '' : ' AND e.company_id = ?'),
-  ).bind(...(scope == null ? [JSON.stringify(ids)] : [JSON.stringify(ids), scope])).all<{ id: number }>();
+    ORPHANS + ` AND e.id IN (${idPlaceholders})` + (scope == null ? '' : ' AND e.company_id = ?'),
+  ).bind(...(scope == null ? ids : [...ids, scope])).all<{ id: number }>();
   const safeIds = allowed.results.map(r => Number(r.id));
+  if (!safeIds.length) {
+    return NextResponse.json({ deleted: 0, skipped: ids.length, kept: [], message: '0 deleted.' });
+  }
+  const safePlaceholders = safeIds.map(() => '?').join(',');
   const blocked = new Set(await adminEmployeeIds(runtime.DB, safeIds));
   // People with payroll history are kept (marked inactive) — skip them instead of failing the whole batch.
   const history = await runtime.DB.prepare(
     `SELECT e.id, e.full_name FROM employees e
-      WHERE e.id IN (SELECT value FROM json_each(?))
+      WHERE e.id IN (${safePlaceholders})
         AND (EXISTS (SELECT 1 FROM salary_records s WHERE s.employee_id = e.id AND lower(s.status) = 'processed')
           OR EXISTS (SELECT 1 FROM payroll_audit a WHERE a.employee_id = e.id)
           OR EXISTS (SELECT 1 FROM employee_salary h WHERE h.employee_id = e.id))`,
-  ).bind(JSON.stringify(safeIds)).all<{ id: number; full_name: string }>().catch(() => ({ results: [] as { id: number; full_name: string }[] }));
+  ).bind(...safeIds).all<{ id: number; full_name: string }>().catch(() => ({ results: [] as { id: number; full_name: string }[] }));
   for (const h of history.results) blocked.add(Number(h.id));
-  await runtime.DB.prepare(
-    `UPDATE employees SET status = 'inactive' WHERE id IN (SELECT value FROM json_each(?))`,
-  ).bind(JSON.stringify(history.results.map(h => Number(h.id)))).run();
+  const historyIds = history.results.map(h => Number(h.id));
+  if (historyIds.length) {
+    await runtime.DB.prepare(
+      `UPDATE employees SET status = 'inactive' WHERE id IN (${historyIds.map(() => '?').join(',')})`,
+    ).bind(...historyIds).run();
+  }
   try {
     const deleted = await deleteEmployees(runtime.DB, safeIds.filter(id => !blocked.has(id)));
     return NextResponse.json({

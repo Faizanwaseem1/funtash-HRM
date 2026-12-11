@@ -154,7 +154,7 @@ export async function getOrCreateBalance(employeeId: number, leaveTypeId: number
     used: 0,
     pending: 0,
     updatedAt: new Date(),
-  }).onConflictDoNothing();
+  }).onDuplicateKeyUpdate({ set: { updatedAt: new Date() } });
   const again = await db.select().from(leaveBalances).where(cond).limit(1);
   return again[0] ?? null;
 }

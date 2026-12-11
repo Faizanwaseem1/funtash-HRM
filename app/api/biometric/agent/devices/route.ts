@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   const now = Date.now();
   if (new URL(request.url).searchParams.get('heartbeat') === '1') {
     await runtime.DB.prepare(
-      'INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      'INSERT INTO app_settings (key, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)',
     ).bind(AGENT_SEEN_KEY, String(now)).run();
   }
 

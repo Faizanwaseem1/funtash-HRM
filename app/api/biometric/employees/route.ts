@@ -1,8 +1,9 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 
-type Runtime = { DB: D1Database; BIOMETRIC_DEVICE_KEY?: string };
-const runtime = env as unknown as Runtime;
+type Runtime = { DB: DbClient; BIOMETRIC_DEVICE_KEY?: string };
+const runtime = getRuntimeEnv() as unknown as Runtime;
 
 function bearer(request: Request): string | null {
   const h = request.headers.get('authorization') || '';

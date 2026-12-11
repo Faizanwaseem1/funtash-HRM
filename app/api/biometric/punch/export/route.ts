@@ -1,4 +1,5 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/app/lib/auth/guard';
 import { assignPunchTypes } from '@/app/lib/attendance/punch-types';
@@ -14,7 +15,7 @@ import { readDeviceFilter } from '@/app/lib/biometric/device-filter';
  *  - Super admins get all companies, or one company when `company` is given.
  */
 
-const runtime = env as unknown as { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_ROWS = 100000;

@@ -1,9 +1,10 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { checkPasswordStrength, hashPassword } from '@/app/lib/auth/password';
 import { ROLES, USER_SELECT, canManage, forbidden, publicUser, requireUserAdmin, type Role } from '@/app/lib/auth/users-admin';
 
-const db = () => (env as unknown as { DB: D1Database }).DB;
+const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 type Ctx = { params: Promise<{ id: string }> };
 
 /**

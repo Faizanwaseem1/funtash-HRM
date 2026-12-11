@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 /**
  * Payroll engine — the ONLY place salaries are calculated.
  * The browser never sends amounts to be saved as-is; it sends adjustments and the server recalculates.
@@ -239,7 +240,7 @@ export function calculate(input: {
  * (`grace` is accepted for older callers but ignored: the grace period now always comes from Shift settings.)
  */
 export async function buildPayroll(
-  db: D1Database,
+  db: DbClient,
   opts: { month: string; grace?: number; scope: number | null; onlyEmployeeId?: number | null },
 ): Promise<PayrollRow[]> {
   const { month, scope } = opts;
@@ -262,18 +263,17 @@ export async function buildPayroll(
   if (!employees.length) return [];
 
   const idList = employees.map(e => e.id);
-  const ids = JSON.stringify(idList);
-  const IDS = '(SELECT value FROM json_each(?))';
+  const IDS = `(${idList.map(() => '?').join(',')})`;
 
   const companyIds = Array.from(new Set(employees.map(e => Number(e.company_id))));
   const [records, bases, daily, policies, optionRows] = await Promise.all([
-    db.prepare(`SELECT * FROM salary_records WHERE payroll_month = ? AND employee_id IN ${IDS}`).bind(month, ids).all<SalaryRecord>(),
+    db.prepare(`SELECT * FROM salary_records WHERE payroll_month = ? AND employee_id IN ${IDS}`).bind(month, ...idList).all<SalaryRecord>(),
     db.prepare(
       `SELECT es.employee_id, es.basic_salary, es.provident_fund, es.accommodation FROM employee_salary es
         WHERE es.employee_id IN ${IDS} AND es.effective_month <= ?
           AND es.id = (SELECT x.id FROM employee_salary x WHERE x.employee_id = es.employee_id AND x.effective_month <= ?
                         ORDER BY x.effective_month DESC, x.id DESC LIMIT 1)`,
-    ).bind(ids, month, month).all<Base & { employee_id: number }>(),
+    ).bind(...idList, month, month).all<Base & { employee_id: number }>(),
     buildDailyAttendance(db, idList, start, end),
     loadPayrollPolicies(db, companyIds),
     db.prepare(
@@ -465,7 +465,7 @@ export async function buildPayroll(
 
 /** Records one change in payroll_audit. */
 export async function audit(
-  db: D1Database,
+  db: DbClient,
   entry: { employeeId: number; month: string; action: string; oldValue?: unknown; newValue?: unknown; reason?: string | null; userId: number; email: string },
 ) {
   const fmt = (v: unknown) => (v === undefined ? null : v === null ? 'none' : typeof v === 'object' ? JSON.stringify(v) : String(v));

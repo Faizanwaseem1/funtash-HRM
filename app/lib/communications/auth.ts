@@ -1,10 +1,11 @@
+import type { DbClient } from '@/db';
 import { requireAuth } from '@/app/lib/auth/guard';
 import { logActivity } from '@/app/lib/auth/access';
-import { env } from 'cloudflare:workers';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 
 /** Worker bindings used by the communications routes (DB + email / WhatsApp settings). */
 export type CommunicationRuntime = {
-  DB: D1Database;
+  DB: DbClient;
   SMTP_RELAY_URL?: string;
   RESEND_API_KEY?: string;
   COMMUNICATION_SENDER_EMAIL?: string;
@@ -14,7 +15,7 @@ export type CommunicationRuntime = {
   WHATSAPP_TEMPLATE_NAME?: string;
   HRM_OWNER_EMAIL?: string;
 } & Record<string, any>;
-export const communicationRuntime = env as unknown as CommunicationRuntime;
+export const communicationRuntime = getRuntimeEnv() as unknown as CommunicationRuntime;
 
 /**
  * Broadcast (all employees, email + WhatsApp) = super admin only, via the normal session guard.

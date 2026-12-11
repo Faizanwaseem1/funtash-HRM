@@ -1,5 +1,6 @@
+import type { DbClient } from '@/db';
 // app/lib/fileStorage.ts
-import { env } from 'cloudflare:workers';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import b2Client from './b2-client';
 
@@ -14,7 +15,7 @@ const CHUNK = 512 * 1024;
 const D1_PREFIX = 'd1:';
 
 const BUCKET = process.env.B2_BUCKET_NAME || '';
-const db = () => (env as unknown as { DB: D1Database }).DB;
+const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 
 function isB2Configured(): boolean {
   return Boolean(process.env.B2_KEY_ID && process.env.B2_APPLICATION_KEY && process.env.B2_ENDPOINT && process.env.B2_BUCKET_NAME);
@@ -25,10 +26,10 @@ async function ensureTables() {
   if (tablesReady) return;
   await db().batch([
     db().prepare(`CREATE TABLE IF NOT EXISTS stored_files (
-      key TEXT PRIMARY KEY, file_name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
-      chunks INTEGER NOT NULL, created_at INTEGER NOT NULL)`),
+      key VARCHAR(255) PRIMARY KEY, file_name VARCHAR(255) NOT NULL, mime VARCHAR(191) NOT NULL, size INT NOT NULL,
+      chunks INT NOT NULL, created_at BIGINT NOT NULL)`),
     db().prepare(`CREATE TABLE IF NOT EXISTS stored_file_chunks (
-      key TEXT NOT NULL, idx INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (key, idx))`),
+      key VARCHAR(255) NOT NULL, idx INT NOT NULL, data LONGBLOB NOT NULL, PRIMARY KEY (key, idx))`),
   ]);
   tablesReady = true;
 }
@@ -67,7 +68,7 @@ export async function saveFile(file: File | undefined, prefix: string): Promise<
   ];
   for (let i = 0; i < parts; i++) {
     stmts.push(db().prepare('INSERT INTO stored_file_chunks (key, idx, data) VALUES (?, ?, ?)')
-      .bind(key, i, bytes.slice(i * CHUNK, (i + 1) * CHUNK).buffer));
+      .bind(key, i, Buffer.from(bytes.subarray(i * CHUNK, (i + 1) * CHUNK))));
   }
   await db().batch(stmts); // one transaction: all chunks or nothing
   return key;

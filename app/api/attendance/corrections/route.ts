@@ -1,10 +1,11 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1, type D1AuthOk } from '@/app/lib/auth/d1-guard';
 import { DATE_RE, TIME_RE } from '@/app/lib/attendance/daily';
 import { karachiDay } from '@/app/lib/attendance/punch-types';
 
-const runtime = env as unknown as { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
 /**
  * HR attendance corrections (Employee Inspector → click a day).

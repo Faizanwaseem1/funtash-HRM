@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 /** Reasons offered when an employee is marked inactive. */
 export const INACTIVE_REASONS = ['Resigned', 'Terminated', 'Contract ended', 'Absconded', 'Retired', 'Other'] as const;
 
@@ -33,7 +34,7 @@ export function readInactivation(raw: unknown): { ok: true; value: Inactivation 
 
 /** Writes one history row per employee. `info` is null when re-activating. */
 export async function recordStatusChange(
-  db: D1Database,
+  db: DbClient,
   ids: number[],
   status: 'active' | 'inactive',
   info: Inactivation | null,

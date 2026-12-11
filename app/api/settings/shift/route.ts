@@ -1,8 +1,9 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 
-const runtime = env as unknown as { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
 /** GET — any signed-in user. */
 export async function GET(request: Request) {
@@ -32,7 +33,7 @@ export async function PATCH(request: Request) {
     }
     await runtime.DB.prepare(
       `INSERT INTO app_settings (key, value) VALUES ('grace_period_minutes', ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+       ON DUPLICATE KEY UPDATE value = VALUES(value)`,
     ).bind(String(Math.round(gracePeriodMinutes))).run();
     return NextResponse.json({ success: true, gracePeriodMinutes });
   } catch (error: any) {

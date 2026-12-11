@@ -1,4 +1,5 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import type { AuthUser } from '@/app/lib/auth/guard';
@@ -32,7 +33,7 @@ import { sendCompanyEmail, type PlatformEmailEnv } from '@/app/lib/email/sender'
  * DELETE /api/announcements?id=12
  */
 
-const runtime = env as unknown as PlatformEmailEnv & { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as PlatformEmailEnv & { DB: DbClient };
 
 const CATEGORIES = ['Office Closure', 'Birthday', 'Salary Increment', 'Policy', 'General', 'Other'];
 const ADMIN_ROLES = ['super_admin', 'company_admin'];
@@ -367,8 +368,8 @@ export async function POST(request: Request) {
     if (!wanted.length) return bad('Please select at least one employee.');
     // keep only active employees of this company (prevents sending to another company)
     const ok = await runtime.DB.prepare(
-      `SELECT id FROM employees WHERE company_id = ? AND lower(status) = 'active' AND id IN (SELECT value FROM json_each(?))`,
-    ).bind(companyId, JSON.stringify(wanted)).all<{ id: number }>();
+      `SELECT id FROM employees WHERE company_id = ? AND lower(status) = 'active' AND id IN (${wanted.map(() => '?').join(',')})`,
+    ).bind(companyId, ...wanted).all<{ id: number }>();
     employeeIds = (ok.results || []).map(r => Number(r.id));
     if (!employeeIds.length) return bad('None of the selected employees are active in this company.');
   }
@@ -396,7 +397,7 @@ export async function POST(request: Request) {
     const id = Number(ins.meta?.last_row_id);
     if (targetType === 'employees') {
       const stmts = employeeIds.map(eid =>
-        runtime.DB.prepare('INSERT OR IGNORE INTO announcement_recipients (announcement_id, employee_id, created_at) VALUES (?, ?, ?)').bind(id, eid, now),
+        runtime.DB.prepare('INSERT IGNORE INTO announcement_recipients (announcement_id, employee_id, created_at) VALUES (?, ?, ?)').bind(id, eid, now),
       );
       try {
         for (let i = 0; i < stmts.length; i += 50) await runtime.DB.batch(stmts.slice(i, i + 50));

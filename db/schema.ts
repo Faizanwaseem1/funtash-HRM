@@ -1,49 +1,91 @@
-import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  boolean,
+  customType,
+  double,
+  index,
+  int,
+  longtext,
+  mysqlTable,
+  text,
+  uniqueIndex,
+  varchar,
+} from 'drizzle-orm/mysql-core';
 
-export const companies = sqliteTable('companies', {
-  id: integer('id').primaryKey({ autoIncrement: true }), name: text('name').notNull(), address: text('address').notNull(), logoKey: text('logo_key'), focalPersonName: text('focal_person_name').notNull(), focalPersonEmail: text('focal_person_email').notNull(), phone: text('phone').notNull(), website: text('website'), isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true), createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(), logoUrl: text('logo_url'), logoFile: text('logo_file'), updatedBy: text('updated_by'), updatedAt: integer('updated_at', { mode: 'timestamp_ms' }),
+const epochMs = customType<{ data: Date; driverData: number }>({
+  dataType() {
+    return 'bigint';
+  },
+  toDriver(value: Date): number {
+    return value instanceof Date ? value.getTime() : Number(value);
+  },
+  fromDriver(value: number): Date {
+    return new Date(Number(value));
+  },
+});
+
+export const companies = mysqlTable('companies', {
+  id: int('id').primaryKey().autoincrement(),
+  name: varchar('name', { length: 191 }).notNull(),
+  address: text('address').notNull(),
+  logoKey: varchar('logo_key', { length: 255 }),
+  focalPersonName: varchar('focal_person_name', { length: 191 }).notNull(),
+  focalPersonEmail: varchar('focal_person_email', { length: 191 }).notNull(),
+  phone: varchar('phone', { length: 64 }).notNull(),
+  website: varchar('website', { length: 255 }),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: epochMs('created_at').notNull(),
+  logoUrl: varchar('logo_url', { length: 512 }),
+  logoFile: varchar('logo_file', { length: 255 }),
+  updatedBy: varchar('updated_by', { length: 191 }),
+  updatedAt: epochMs('updated_at'),
 }, (t) => [uniqueIndex('idx_companies_name').on(t.name)]);
 
-export const designations = sqliteTable('designations', {
-  id: integer('id').primaryKey({ autoIncrement: true }), companyId: integer('company_id').notNull().references(() => companies.id), name: text('name').notNull(), category: text('category').notNull(), department: text('department').notNull(), isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
-}, (t) => [uniqueIndex('idx_designations_company_name').on(t.companyId, t.name), index('idx_designations_category').on(t.category)]);
+export const designations = mysqlTable('designations', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  name: varchar('name', { length: 191 }).notNull(),
+  category: varchar('category', { length: 191 }).notNull(),
+  department: varchar('department', { length: 191 }).notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+}, (t) => [
+  uniqueIndex('idx_designations_company_name').on(t.companyId, t.name),
+  index('idx_designations_category').on(t.category),
+]);
 
-export const employees = sqliteTable('employees', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  employeeCode: text('employee_code').notNull(),
-  companyId: integer('company_id').notNull().references(() => companies.id),
-  designationId: integer('designation_id').references(() => designations.id),
-  fullName: text('full_name').notNull(),
-  fatherName: text('father_name').notNull(),
-  cnic: text('cnic').notNull(),
-  dateOfBirth: text('date_of_birth').notNull(),
-  maritalStatus: text('marital_status'),
+export const employees = mysqlTable('employees', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeCode: varchar('employee_code', { length: 64 }).notNull(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  designationId: int('designation_id').references(() => designations.id),
+  fullName: varchar('full_name', { length: 191 }).notNull(),
+  fatherName: varchar('father_name', { length: 191 }).notNull(),
+  cnic: varchar('cnic', { length: 64 }).notNull(),
+  dateOfBirth: varchar('date_of_birth', { length: 32 }).notNull(),
+  maritalStatus: varchar('marital_status', { length: 32 }),
   address: text('address').notNull(),
-  personalEmail: text('personal_email').notNull(),
-  businessEmail: text('business_email'),
-  phone: text('phone').notNull(),
-  whatsapp: text('whatsapp'),
-  whatsappVerified: integer('whatsapp_verified', { mode: 'boolean' }).notNull().default(false),
-  teamsId: text('teams_id'),
-  highestDegree: text('highest_degree'),
-  educationVerified: integer('education_verified', { mode: 'boolean' }).notNull().default(false),
-  nadraVerified: integer('nadra_verified', { mode: 'boolean' }).notNull().default(false),
-  emergencyName: text('emergency_name').notNull(),
-  emergencyRelation: text('emergency_relation').notNull(),
-  emergencyPhone: text('emergency_phone').notNull(),
-  emergencyWhatsapp: text('emergency_whatsapp'),
-  joinedAt: text('joined_at').notNull(),
-  status: text('status').notNull().default('active'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-  biometricCode: text('biometric_code'),
-  workingEmail: text('working_email').notNull().default(''),
-  employmentCategory: text('employment_category').notNull().default('Permanent'),
-  // ⚠ department, cnic_doc, education_doc, experience_doc (below) and emergency_whatsapp (above) are used by the
-  //    app but no migration creates them (added before migrations were tracked). See docs/db-normalization-report.md.
-  department: text('department'),
-  cnicDoc: text('cnic_doc'),
-  educationDoc: text('education_doc'),
-  experienceDoc: text('experience_doc'),
+  personalEmail: varchar('personal_email', { length: 191 }).notNull(),
+  businessEmail: varchar('business_email', { length: 191 }),
+  phone: varchar('phone', { length: 64 }).notNull(),
+  whatsapp: varchar('whatsapp', { length: 64 }),
+  whatsappVerified: boolean('whatsapp_verified').notNull().default(false),
+  teamsId: varchar('teams_id', { length: 191 }),
+  highestDegree: varchar('highest_degree', { length: 191 }),
+  educationVerified: boolean('education_verified').notNull().default(false),
+  nadraVerified: boolean('nadra_verified').notNull().default(false),
+  emergencyName: varchar('emergency_name', { length: 191 }).notNull(),
+  emergencyRelation: varchar('emergency_relation', { length: 64 }).notNull(),
+  emergencyPhone: varchar('emergency_phone', { length: 64 }).notNull(),
+  emergencyWhatsapp: varchar('emergency_whatsapp', { length: 64 }),
+  joinedAt: varchar('joined_at', { length: 32 }).notNull(),
+  status: varchar('status', { length: 64 }).notNull().default('active'),
+  createdAt: epochMs('created_at').notNull(),
+  biometricCode: varchar('biometric_code', { length: 64 }),
+  workingEmail: varchar('working_email', { length: 191 }).notNull().default(''),
+  employmentCategory: varchar('employment_category', { length: 64 }).notNull().default('Permanent'),
+  department: varchar('department', { length: 191 }),
+  cnicDoc: varchar('cnic_doc', { length: 255 }),
+  educationDoc: varchar('education_doc', { length: 255 }),
+  experienceDoc: varchar('experience_doc', { length: 255 }),
 }, (t) => [
   uniqueIndex('idx_employees_code').on(t.employeeCode),
   uniqueIndex('idx_employees_biometric_code').on(t.biometricCode),
@@ -54,128 +96,203 @@ export const employees = sqliteTable('employees', {
   index('idx_employees_department').on(t.department),
 ]);
 
-export const employeeDocuments = sqliteTable('employee_documents', {
-  id: integer('id').primaryKey({ autoIncrement: true }), employeeId: integer('employee_id').notNull().references(() => employees.id), kind: text('kind').notNull(), fileKey: text('file_key').notNull(), fileName: text('file_name').notNull(), verifiedAt: integer('verified_at', { mode: 'timestamp_ms' }), expiresOn: text('expires_on'),
-}, (t) => [index('idx_documents_employee').on(t.employeeId), index('idx_documents_expiry').on(t.expiresOn)]);
+export const employeeDocuments = mysqlTable('employee_documents', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  kind: varchar('kind', { length: 64 }).notNull(),
+  fileKey: varchar('file_key', { length: 255 }).notNull(),
+  fileName: varchar('file_name', { length: 255 }).notNull(),
+  verifiedAt: epochMs('verified_at'),
+  expiresOn: varchar('expires_on', { length: 32 }),
+}, (t) => [
+  index('idx_documents_employee').on(t.employeeId),
+  index('idx_documents_expiry').on(t.expiresOn),
+]);
 
-export const biometricDevices = sqliteTable('biometric_devices', {
-  id: integer('id').primaryKey({ autoIncrement: true }), companyId: integer('company_id').notNull().references(() => companies.id), name: text('name').notNull(), brand: text('brand').notNull().default('Generic'), model: text('model').notNull(), deviceType: text('device_type').notNull().default('Fingerprint'), ipAddress: text('ip_address'), port: integer('port'), protocol: text('protocol').notNull().default('TCP'), machineId: text('machine_id'), username: text('username'), credentialRef: text('credential_ref'), apiBaseUrl: text('api_base_url'), apiKeyRef: text('api_key_ref'), adapterType: text('adapter_type').notNull().default('zkteco'), connectionMode: text('connection_mode').notNull().default('LAN'), timeoutMs: integer('timeout_ms').notNull().default(10000), syncIntervalSeconds: integer('sync_interval_seconds').notNull().default(30), additionalConfig: text('additional_config').notNull().default('{}'), location: text('location').notNull(), status: text('status').notNull().default('offline'), isEnabled: integer('is_enabled', { mode: 'boolean' }).notNull().default(true), serialNumber: text('serial_number'), lastCommunicationAt: integer('last_communication_at', { mode: 'timestamp_ms' }), lastSyncedAt: integer('last_synced_at', { mode: 'timestamp_ms' }), lastErrorCode: text('last_error_code'), updatedAt: integer('updated_at', { mode: 'timestamp_ms' }), commKey: integer('comm_key').notNull().default(0), codePrefix: text('code_prefix').notNull().default(''), importFrom: integer('import_from', { mode: 'timestamp_ms' }), syncRequestedAt: integer('sync_requested_at', { mode: 'timestamp_ms' }), testRequestedAt: integer('test_requested_at', { mode: 'timestamp_ms' }), lastReport: text('last_report'),
+export const biometricDevices = mysqlTable('biometric_devices', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  name: varchar('name', { length: 191 }).notNull(),
+  brand: varchar('brand', { length: 64 }).notNull().default('Generic'),
+  model: varchar('model', { length: 191 }).notNull(),
+  deviceType: varchar('device_type', { length: 64 }).notNull().default('Fingerprint'),
+  ipAddress: varchar('ip_address', { length: 64 }),
+  port: int('port'),
+  protocol: varchar('protocol', { length: 32 }).notNull().default('TCP'),
+  machineId: varchar('machine_id', { length: 128 }),
+  username: varchar('username', { length: 128 }),
+  credentialRef: varchar('credential_ref', { length: 255 }),
+  apiBaseUrl: varchar('api_base_url', { length: 255 }),
+  apiKeyRef: varchar('api_key_ref', { length: 255 }),
+  adapterType: varchar('adapter_type', { length: 64 }).notNull().default('zkteco'),
+  connectionMode: varchar('connection_mode', { length: 32 }).notNull().default('LAN'),
+  timeoutMs: int('timeout_ms').notNull().default(10000),
+  syncIntervalSeconds: int('sync_interval_seconds').notNull().default(30),
+  additionalConfig: varchar('additional_config', { length: 2048 }).notNull().default('{}'),
+  location: varchar('location', { length: 191 }).notNull(),
+  status: varchar('status', { length: 64 }).notNull().default('offline'),
+  isEnabled: boolean('is_enabled').notNull().default(true),
+  serialNumber: varchar('serial_number', { length: 128 }),
+  lastCommunicationAt: epochMs('last_communication_at'),
+  lastSyncedAt: epochMs('last_synced_at'),
+  lastErrorCode: varchar('last_error_code', { length: 128 }),
+  updatedAt: epochMs('updated_at'),
+  commKey: int('comm_key').notNull().default(0),
+  codePrefix: varchar('code_prefix', { length: 32 }).notNull().default(''),
+  importFrom: epochMs('import_from'),
+  syncRequestedAt: epochMs('sync_requested_at'),
+  testRequestedAt: epochMs('test_requested_at'),
+  lastReport: text('last_report'),
 }, (t) => [index('idx_devices_company_status').on(t.companyId, t.status)]);
 
-export const biometricPunches = sqliteTable('biometric_punches', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  deviceEventId: text('device_event_id').notNull(),
-  deviceId: integer('device_id').notNull().references(() => biometricDevices.id),
-  employeeId: integer('employee_id').references(() => employees.id),
-  biometricCode: text('biometric_code').notNull(),
-  punchedAt: integer('punched_at', { mode: 'timestamp_ms' }).notNull(),
-  punchType: text('punch_type').notNull(),
-  confidence: real('confidence'),
-  recognitionStatus: text('recognition_status').notNull().default('recognized'),
-  receivedAt: integer('received_at', { mode: 'timestamp_ms' }).notNull(),
+export const biometricPunches = mysqlTable('biometric_punches', {
+  id: int('id').primaryKey().autoincrement(),
+  deviceEventId: varchar('device_event_id', { length: 191 }).notNull(),
+  deviceId: int('device_id').notNull().references(() => biometricDevices.id),
+  employeeId: int('employee_id').references(() => employees.id),
+  biometricCode: varchar('biometric_code', { length: 64 }).notNull(),
+  punchedAt: epochMs('punched_at').notNull(),
+  punchType: varchar('punch_type', { length: 32 }).notNull(),
+  confidence: double('confidence'),
+  recognitionStatus: varchar('recognition_status', { length: 64 }).notNull().default('recognized'),
+  receivedAt: epochMs('received_at').notNull(),
 }, (t) => [
   uniqueIndex('idx_biometric_punch_event').on(t.deviceId, t.deviceEventId),
   index('idx_biometric_punch_employee_time').on(t.employeeId, t.punchedAt),
   index('idx_biometric_punch_status_time').on(t.recognitionStatus, t.punchedAt),
 ]);
 
-export const attendance = sqliteTable('attendance', {
-  id: integer('id').primaryKey({ autoIncrement: true }), employeeId: integer('employee_id').notNull().references(() => employees.id), workDate: text('work_date').notNull(), startAt: integer('start_at', { mode: 'timestamp_ms' }), endAt: integer('end_at', { mode: 'timestamp_ms' }), breakMinutes: integer('break_minutes').notNull().default(60), lateMinutes: integer('late_minutes').notNull().default(0), absentMinutes: integer('absent_minutes').notNull().default(0), overtimeMinutes: integer('overtime_minutes').notNull().default(0), payableMinutes: integer('payable_minutes').notNull().default(0), status: text('status').notNull(), deviceId: integer('device_id').references(() => biometricDevices.id),
-}, (t) => [uniqueIndex('idx_attendance_employee_date').on(t.employeeId, t.workDate), index('idx_attendance_date_status').on(t.workDate, t.status)]);
+export const attendance = mysqlTable('attendance', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  workDate: varchar('work_date', { length: 32 }).notNull(),
+  startAt: epochMs('start_at'),
+  endAt: epochMs('end_at'),
+  breakMinutes: int('break_minutes').notNull().default(60),
+  lateMinutes: int('late_minutes').notNull().default(0),
+  absentMinutes: int('absent_minutes').notNull().default(0),
+  overtimeMinutes: int('overtime_minutes').notNull().default(0),
+  payableMinutes: int('payable_minutes').notNull().default(0),
+  status: varchar('status', { length: 64 }).notNull(),
+  deviceId: int('device_id').references(() => biometricDevices.id),
+}, (t) => [
+  uniqueIndex('idx_attendance_employee_date').on(t.employeeId, t.workDate),
+  index('idx_attendance_date_status').on(t.workDate, t.status),
+]);
 
-export const salaryOptions = sqliteTable('salary_options', {
-  id: integer('id').primaryKey({ autoIncrement: true }), companyId: integer('company_id').notNull().references(() => companies.id), designationId: integer('designation_id').references(() => designations.id), name: text('name').notNull(), kind: text('kind').notNull(), amountType: text('amount_type').notNull(), value: real('value').notNull(), isTaxable: integer('is_taxable', { mode: 'boolean' }).notNull().default(false), isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+export const salaryOptions = mysqlTable('salary_options', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  designationId: int('designation_id').references(() => designations.id),
+  name: varchar('name', { length: 191 }).notNull(),
+  kind: varchar('kind', { length: 64 }).notNull(),
+  amountType: varchar('amount_type', { length: 64 }).notNull(),
+  value: double('value').notNull(),
+  isTaxable: boolean('is_taxable').notNull().default(false),
+  isActive: boolean('is_active').notNull().default(true),
 }, (t) => [index('idx_salary_options_company_designation').on(t.companyId, t.designationId)]);
 
-export const salaryRecords = sqliteTable('salary_records', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  employeeId: integer('employee_id').notNull().references(() => employees.id),
-  payrollMonth: text('payroll_month').notNull(),
-  basicSalary: real('basic_salary').notNull(),
-  providentFund: real('provident_fund').notNull().default(0),
-  accommodation: real('accommodation').notNull().default(0),
-  benefits: real('benefits').notNull().default(0), // bonus amount (reason in bonus_reason)
-  attendanceDeduction: real('attendance_deduction').notNull().default(0),
-  overtimeCompensation: real('overtime_compensation').notNull().default(0), // legacy, always 0 (no automatic overtime)
-  netSalary: real('net_salary').notNull(),
-  status: text('status').notNull().default('draft'),
-  processedAt: integer('processed_at', { mode: 'timestamp_ms' }),
-  // 0014_payroll_integrity
-  lateDeduction: real('late_deduction').notNull().default(0),
-  leaveDeduction: real('leave_deduction').notNull().default(0),
-  basicOverride: real('basic_override'),
-  deductionOverride: real('deduction_override'),
+export const salaryRecords = mysqlTable('salary_records', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  payrollMonth: varchar('payroll_month', { length: 32 }).notNull(),
+  basicSalary: double('basic_salary').notNull(),
+  providentFund: double('provident_fund').notNull().default(0),
+  accommodation: double('accommodation').notNull().default(0),
+  benefits: double('benefits').notNull().default(0),
+  attendanceDeduction: double('attendance_deduction').notNull().default(0),
+  overtimeCompensation: double('overtime_compensation').notNull().default(0),
+  netSalary: double('net_salary').notNull(),
+  status: varchar('status', { length: 64 }).notNull().default('draft'),
+  processedAt: epochMs('processed_at'),
+  lateDeduction: double('late_deduction').notNull().default(0),
+  leaveDeduction: double('leave_deduction').notNull().default(0),
+  basicOverride: double('basic_override'),
+  deductionOverride: double('deduction_override'),
   adjustmentReason: text('adjustment_reason'),
   bonusReason: text('bonus_reason'),
-  overtimeHours: text('overtime_hours'),
-  graceMinutes: integer('grace_minutes'),
-  updatedBy: integer('updated_by'),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }),
-  // 0018_attendance_corrections_payroll
-  compensation: real('compensation'),
+  overtimeHours: varchar('overtime_hours', { length: 64 }),
+  graceMinutes: int('grace_minutes'),
+  updatedBy: int('updated_by'),
+  updatedAt: epochMs('updated_at'),
+  compensation: double('compensation'),
   compensationReason: text('compensation_reason'),
-  configuredAllowances: real('configured_allowances').notNull().default(0),
-  configuredDeductions: real('configured_deductions').notNull().default(0),
-  taxDeduction: real('tax_deduction').notNull().default(0),
-  overtimePay: real('overtime_pay').notNull().default(0),
-  halfDayDeduction: real('half_day_deduction'),
-  absentDeduction: real('absent_deduction'),
-  breakdown: text('breakdown'), // immutable JSON snapshot of the processed month
-}, (t) => [uniqueIndex('idx_salary_employee_month').on(t.employeeId, t.payrollMonth), index('idx_salary_month_status').on(t.payrollMonth, t.status)]);
+  configuredAllowances: double('configured_allowances').notNull().default(0),
+  configuredDeductions: double('configured_deductions').notNull().default(0),
+  taxDeduction: double('tax_deduction').notNull().default(0),
+  overtimePay: double('overtime_pay').notNull().default(0),
+  halfDayDeduction: double('half_day_deduction'),
+  absentDeduction: double('absent_deduction'),
+  breakdown: longtext('breakdown'),
+}, (t) => [
+  uniqueIndex('idx_salary_employee_month').on(t.employeeId, t.payrollMonth),
+  index('idx_salary_month_status').on(t.payrollMonth, t.status),
+]);
 
-export const salaryRevisions = sqliteTable('salary_revisions', {
-  id: integer('id').primaryKey({ autoIncrement: true }), employeeId: integer('employee_id').notNull().references(() => employees.id), currentSalary: real('current_salary').notNull(), revisedSalary: real('revised_salary').notNull(), effectiveOn: text('effective_on').notNull(), reminderOn: text('reminder_on').notNull(), reminderEmail: text('reminder_email').notNull(), reminderSentAt: integer('reminder_sent_at', { mode: 'timestamp_ms' }),
-}, (t) => [index('idx_revisions_reminder').on(t.reminderOn, t.reminderSentAt), index('idx_revisions_employee').on(t.employeeId)]);
+export const salaryRevisions = mysqlTable('salary_revisions', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  currentSalary: double('current_salary').notNull(),
+  revisedSalary: double('revised_salary').notNull(),
+  effectiveOn: varchar('effective_on', { length: 32 }).notNull(),
+  reminderOn: varchar('reminder_on', { length: 32 }).notNull(),
+  reminderEmail: varchar('reminder_email', { length: 191 }).notNull(),
+  reminderSentAt: epochMs('reminder_sent_at'),
+}, (t) => [
+  index('idx_revisions_reminder').on(t.reminderOn, t.reminderSentAt),
+  index('idx_revisions_employee').on(t.employeeId),
+]);
 
-export const companyRules = sqliteTable('company_rules', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  companyId: integer('company_id').notNull().references(() => companies.id),
-  ruleKey: text('rule_key').notNull(),
+export const companyRules = mysqlTable('company_rules', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  ruleKey: varchar('rule_key', { length: 191 }).notNull(),
   ruleValue: text('rule_value').notNull(),
-  updatedBy: text('updated_by'),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  updatedBy: varchar('updated_by', { length: 191 }),
+  updatedAt: epochMs('updated_at').notNull(),
 }, (t) => [
   uniqueIndex('idx_company_rules_unique').on(t.companyId, t.ruleKey),
   index('idx_company_rules_company').on(t.companyId),
 ]);
 
-export const leaveTypes = sqliteTable('leave_types', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  companyId: integer('company_id').notNull().references(() => companies.id),
-  name: text('name').notNull(),
-  code: text('code').notNull(),
-  isPaid: integer('is_paid', { mode: 'boolean' }).notNull().default(true),
-  annualQuota: real('annual_quota').notNull().default(0),
-  accrual: text('accrual').notNull().default('yearly'),
-  carryForward: integer('carry_forward', { mode: 'boolean' }).notNull().default(false),
-  maxCarryForward: real('max_carry_forward').default(0),
-  requiresApproval: integer('requires_approval', { mode: 'boolean' }).notNull().default(true),
-  approverRoles: text('approver_roles').notNull().default('["company_admin"]'),
-  active: integer('active', { mode: 'boolean' }).notNull().default(true),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+export const leaveTypes = mysqlTable('leave_types', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  name: varchar('name', { length: 191 }).notNull(),
+  code: varchar('code', { length: 64 }).notNull(),
+  isPaid: boolean('is_paid').notNull().default(true),
+  annualQuota: double('annual_quota').notNull().default(0),
+  accrual: varchar('accrual', { length: 32 }).notNull().default('yearly'),
+  carryForward: boolean('carry_forward').notNull().default(false),
+  maxCarryForward: double('max_carry_forward').default(0),
+  requiresApproval: boolean('requires_approval').notNull().default(true),
+  approverRoles: varchar('approver_roles', { length: 512 }).notNull().default('["company_admin"]'),
+  active: boolean('active').notNull().default(true),
+  createdAt: epochMs('created_at').notNull(),
+  updatedAt: epochMs('updated_at').notNull(),
 }, (t) => [
   uniqueIndex('idx_leave_types_company_code').on(t.companyId, t.code),
   index('idx_leave_types_company').on(t.companyId),
 ]);
-export const leaveRequests = sqliteTable('leave_requests', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  employeeId: integer('employee_id').notNull().references(() => employees.id),
-  companyId: integer('company_id').references(() => companies.id),
-  leaveType: text('leave_type').notNull(),
-  leaveTypeId: integer('leave_type_id').references(() => leaveTypes.id),
-  startsOn: text('starts_on').notNull(),
-  endsOn: text('ends_on').notNull(),
-  totalDays: real('total_days'),
-  paidDays: real('paid_days').notNull().default(0),
-  unpaidDays: real('unpaid_days').notNull().default(0),
-  idempotencyKey: text('idempotency_key'),
-  isHalfDay: integer('is_half_day', { mode: 'boolean' }).notNull().default(false),
-  halfDaySession: text('half_day_session'),
+
+export const leaveRequests = mysqlTable('leave_requests', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  companyId: int('company_id').references(() => companies.id),
+  leaveType: varchar('leave_type', { length: 64 }).notNull(),
+  leaveTypeId: int('leave_type_id').references(() => leaveTypes.id),
+  startsOn: varchar('starts_on', { length: 32 }).notNull(),
+  endsOn: varchar('ends_on', { length: 32 }).notNull(),
+  totalDays: double('total_days'),
+  paidDays: double('paid_days').notNull().default(0),
+  unpaidDays: double('unpaid_days').notNull().default(0),
+  idempotencyKey: varchar('idempotency_key', { length: 191 }),
+  isHalfDay: boolean('is_half_day').notNull().default(false),
+  halfDaySession: varchar('half_day_session', { length: 32 }),
   reason: text('reason'),
-  status: text('status').notNull().default('pending'),
-  reviewedBy: text('reviewed_by'),
-  reviewedAt: integer('reviewed_at', { mode: 'timestamp_ms' }),
+  status: varchar('status', { length: 64 }).notNull().default('pending'),
+  reviewedBy: varchar('reviewed_by', { length: 191 }),
+  reviewedAt: epochMs('reviewed_at'),
 }, (t) => [
   uniqueIndex('idx_leave_requests_idempotency').on(t.idempotencyKey),
   index('idx_leave_status_dates').on(t.status, t.startsOn),
@@ -183,462 +300,595 @@ export const leaveRequests = sqliteTable('leave_requests', {
   index('idx_leave_company').on(t.companyId),
 ]);
 
-export const holidays = sqliteTable('holidays', {
-  id: integer('id').primaryKey({ autoIncrement: true }), companyId: integer('company_id').references(() => companies.id), name: text('name').notNull(), startsOn: text('starts_on').notNull(), endsOn: text('ends_on').notNull(), isPaid: integer('is_paid', { mode: 'boolean' }).notNull().default(true), decidedBy: text('decided_by').notNull(),
+export const holidays = mysqlTable('holidays', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').references(() => companies.id),
+  name: varchar('name', { length: 191 }).notNull(),
+  startsOn: varchar('starts_on', { length: 32 }).notNull(),
+  endsOn: varchar('ends_on', { length: 32 }).notNull(),
+  isPaid: boolean('is_paid').notNull().default(true),
+  decidedBy: varchar('decided_by', { length: 191 }).notNull(),
 }, (t) => [index('idx_holidays_company_dates').on(t.companyId, t.startsOn)]);
 
-export const announcements = sqliteTable('announcements', {
-  id: integer('id').primaryKey({ autoIncrement: true }), companyId: integer('company_id').references(() => companies.id), title: text('title').notNull(), body: text('body').notNull(), category: text('category').notNull().default('General'), audience: text('audience').notNull(), channels: text('channels').notNull(), isOfficeClosure: integer('is_office_closure', { mode: 'boolean' }).notNull().default(false), isPaid: integer('is_paid', { mode: 'boolean' }).notNull().default(true), startsOn: text('starts_on'), endsOn: text('ends_on'), isPinned: integer('is_pinned', { mode: 'boolean' }).notNull().default(false), publishedBy: text('published_by').notNull(), publishedAt: integer('published_at', { mode: 'timestamp_ms' }).notNull(), expiresAt: integer('expires_at', { mode: 'timestamp_ms' }),
-  // 0019_announcements_targeting
-  targetType: text('target_type').notNull().default('company'), // all_companies | company | employees
-  targetEmployeeIds: text('target_employee_ids'), // DEPRECATED (0020): targets are in announcement_recipients
-  createdByUserId: integer('created_by_user_id'),
-  emailSent: integer('email_sent').notNull().default(0),
-  emailFailed: integer('email_failed').notNull().default(0),
-  emailSentAt: integer('email_sent_at', { mode: 'timestamp_ms' }),
-  whatsappSharedAt: integer('whatsapp_shared_at', { mode: 'timestamp_ms' }),
-  whatsappSharedBy: text('whatsapp_shared_by'),
-}, (t) => [index('idx_announcements_company_published').on(t.companyId, t.publishedAt), index('idx_announcements_category').on(t.category)]);
-
-export const notifications = sqliteTable('notifications', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  userId: text('user_id').notNull(),
-  employeeId: integer('employee_id').references(() => employees.id),   // ← NEW
-  kind: text('kind').notNull(),
-  severity: text('severity').notNull().default('info'),                 // ← NEW: info | warning | critical
-  title: text('title').notNull(),
+export const announcements = mysqlTable('announcements', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').references(() => companies.id),
+  title: varchar('title', { length: 255 }).notNull(),
   body: text('body').notNull(),
-  actionPath: text('action_path'),
-  scheduledFor: integer('scheduled_for', { mode: 'timestamp_ms' }).notNull(),
-  emailTo: text('email_to'),
-  sentAt: integer('sent_at', { mode: 'timestamp_ms' }),
-  readAt: integer('read_at', { mode: 'timestamp_ms' }),
+  category: varchar('category', { length: 64 }).notNull().default('General'),
+  audience: varchar('audience', { length: 191 }).notNull(),
+  channels: varchar('channels', { length: 255 }).notNull(),
+  isOfficeClosure: boolean('is_office_closure').notNull().default(false),
+  isPaid: boolean('is_paid').notNull().default(true),
+  startsOn: varchar('starts_on', { length: 32 }),
+  endsOn: varchar('ends_on', { length: 32 }),
+  isPinned: boolean('is_pinned').notNull().default(false),
+  publishedBy: varchar('published_by', { length: 191 }).notNull(),
+  publishedAt: epochMs('published_at').notNull(),
+  expiresAt: epochMs('expires_at'),
+  targetType: varchar('target_type', { length: 64 }).notNull().default('company'),
+  targetEmployeeIds: text('target_employee_ids'),
+  createdByUserId: int('created_by_user_id'),
+  emailSent: int('email_sent').notNull().default(0),
+  emailFailed: int('email_failed').notNull().default(0),
+  emailSentAt: epochMs('email_sent_at'),
+  whatsappSharedAt: epochMs('whatsapp_shared_at'),
+  whatsappSharedBy: varchar('whatsapp_shared_by', { length: 191 }),
+}, (t) => [
+  index('idx_announcements_company_published').on(t.companyId, t.publishedAt),
+  index('idx_announcements_category').on(t.category),
+]);
+
+export const notifications = mysqlTable('notifications', {
+  id: int('id').primaryKey().autoincrement(),
+  userId: varchar('user_id', { length: 191 }).notNull(),
+  employeeId: int('employee_id').references(() => employees.id),
+  kind: varchar('kind', { length: 64 }).notNull(),
+  severity: varchar('severity', { length: 32 }).notNull().default('info'),
+  title: varchar('title', { length: 255 }).notNull(),
+  body: text('body').notNull(),
+  actionPath: varchar('action_path', { length: 255 }),
+  scheduledFor: epochMs('scheduled_for').notNull(),
+  emailTo: varchar('email_to', { length: 191 }),
+  sentAt: epochMs('sent_at'),
+  readAt: epochMs('read_at'),
 }, (t) => [
   index('idx_notifications_user_read').on(t.userId, t.readAt),
   index('idx_notifications_schedule').on(t.scheduledFor, t.sentAt),
-  index('idx_notifications_employee').on(t.employeeId, t.readAt),       // ← NEW
+  index('idx_notifications_employee').on(t.employeeId, t.readAt),
 ]);
-export const communicationBroadcasts = sqliteTable('communication_broadcasts', {
-  id: integer('id').primaryKey({ autoIncrement: true }), subject: text('subject').notNull(), message: text('message').notNull(), senderUserId: text('sender_user_id').notNull(), senderEmail: text('sender_email'), channels: text('channels').notNull(), recipientCount: integer('recipient_count').notNull().default(0), emailAccepted: integer('email_accepted').notNull().default(0), emailFailed: integer('email_failed').notNull().default(0), emailSkipped: integer('email_skipped').notNull().default(0), whatsappAccepted: integer('whatsapp_accepted').notNull().default(0), whatsappFailed: integer('whatsapp_failed').notNull().default(0), whatsappSkipped: integer('whatsapp_skipped').notNull().default(0), status: text('status').notNull().default('pending'), idempotencyKey: text('idempotency_key').notNull(), createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(), completedAt: integer('completed_at', { mode: 'timestamp_ms' }),
-}, (t) => [uniqueIndex('idx_communication_broadcast_idempotency').on(t.idempotencyKey), index('idx_communication_broadcast_created').on(t.createdAt)]);
 
-export const meetingNotes = sqliteTable('meeting_notes', {
-  id: text('id').primaryKey(),
-  roomCode: text('room_code').notNull(),
-  meetingTitle: text('meeting_title').notNull(),
-  organizer: text('organizer').notNull().default('Host'),
-  participants: text('participants').notNull().default('[]'),
-  language: text('language').notNull().default('English'),
+export const communicationBroadcasts = mysqlTable('communication_broadcasts', {
+  id: int('id').primaryKey().autoincrement(),
+  subject: varchar('subject', { length: 255 }).notNull(),
+  message: text('message').notNull(),
+  senderUserId: varchar('sender_user_id', { length: 191 }).notNull(),
+  senderEmail: varchar('sender_email', { length: 191 }),
+  channels: varchar('channels', { length: 255 }).notNull(),
+  recipientCount: int('recipient_count').notNull().default(0),
+  emailAccepted: int('email_accepted').notNull().default(0),
+  emailFailed: int('email_failed').notNull().default(0),
+  emailSkipped: int('email_skipped').notNull().default(0),
+  whatsappAccepted: int('whatsapp_accepted').notNull().default(0),
+  whatsappFailed: int('whatsapp_failed').notNull().default(0),
+  whatsappSkipped: int('whatsapp_skipped').notNull().default(0),
+  status: varchar('status', { length: 64 }).notNull().default('pending'),
+  idempotencyKey: varchar('idempotency_key', { length: 191 }).notNull(),
+  createdAt: epochMs('created_at').notNull(),
+  completedAt: epochMs('completed_at'),
+}, (t) => [
+  uniqueIndex('idx_communication_broadcast_idempotency').on(t.idempotencyKey),
+  index('idx_communication_broadcast_created').on(t.createdAt),
+]);
+
+export const meetingNotes = mysqlTable('meeting_notes', {
+  id: varchar('id', { length: 191 }).primaryKey(),
+  roomCode: varchar('room_code', { length: 191 }).notNull(),
+  meetingTitle: varchar('meeting_title', { length: 255 }).notNull(),
+  organizer: varchar('organizer', { length: 191 }).notNull().default('Host'),
+  participants: varchar('participants', { length: 2048 }).notNull().default('[]'),
+  language: varchar('language', { length: 64 }).notNull().default('English'),
   summary: text('summary'),
   discussionTopics: text('discussion_topics'),
   decisions: text('decisions'),
   actionItems: text('action_items'),
   nextSteps: text('next_steps'),
-  rawTranscript: text('raw_transcript'),
-  formattedMom: text('formatted_mom').notNull(),
-  duration: text('duration'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  rawTranscript: longtext('raw_transcript'),
+  formattedMom: longtext('formatted_mom').notNull(),
+  duration: varchar('duration', { length: 64 }),
+  createdAt: epochMs('created_at').notNull(),
+  updatedAt: epochMs('updated_at').notNull(),
 }, (t) => [
   index('idx_meeting_notes_room').on(t.roomCode),
   index('idx_meeting_notes_created').on(t.createdAt),
 ]);
 
-// ⭐ app_settings exists in production but no migration creates it (see docs/db-normalization-report.md).
-// d1_migrations is Wrangler's own migration table.
-// meeting_notes / capture_sessions are created by the meetings API at runtime (CREATE TABLE IF NOT EXISTS).
-export const appSettings = sqliteTable('app_settings', {
-  key: text('key').primaryKey(),
+export const appSettings = mysqlTable('app_settings', {
+  key: varchar('key', { length: 191 }).primaryKey(),
   value: text('value').notNull(),
 });
 
-export const d1Migrations = sqliteTable('d1_migrations', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  name: text('name').notNull(),
-  appliedAt: text('applied_at').notNull(),
-});
-
-// ============================================================
-// NOTIFICATION & WARNING AUTOMATION TABLES
-// ============================================================
-
-export const warnings = sqliteTable('warnings', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  employeeId: integer('employee_id').notNull().references(() => employees.id),
-  companyId: integer('company_id').references(() => companies.id),
-  type: text('type').notNull(),          // late | absence | repeated_late | policy | manual
-  severity: text('severity').notNull().default('warning'), // info | warning | final_warning | suspension
-  title: text('title').notNull(),
+export const warnings = mysqlTable('warnings', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  companyId: int('company_id').references(() => companies.id),
+  type: varchar('type', { length: 64 }).notNull(),
+  severity: varchar('severity', { length: 32 }).notNull().default('warning'),
+  title: varchar('title', { length: 255 }).notNull(),
   reason: text('reason').notNull(),
-  evidenceDate: text('evidence_date'),   // YYYY-MM-DD
-  evidenceData: text('evidence_data'),   // JSON: {"lateMinutes":25,"monthlyCount":3}
-  issuedBy: text('issued_by').notNull().default('system'), // 'system' or admin email/id
-  issuedAt: integer('issued_at', { mode: 'timestamp_ms' }).notNull(),
-  acknowledgedAt: integer('acknowledged_at', { mode: 'timestamp_ms' }),
+  evidenceDate: varchar('evidence_date', { length: 32 }),
+  evidenceData: text('evidence_data'),
+  issuedBy: varchar('issued_by', { length: 191 }).notNull().default('system'),
+  issuedAt: epochMs('issued_at').notNull(),
+  acknowledgedAt: epochMs('acknowledged_at'),
   employeeResponse: text('employee_response'),
-  status: text('status').notNull().default('issued'), // issued | acknowledged | disputed | resolved | expired
-  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }),
+  status: varchar('status', { length: 64 }).notNull().default('issued'),
+  expiresAt: epochMs('expires_at'),
 }, (t) => [
   index('idx_warnings_employee').on(t.employeeId),
   index('idx_warnings_status_date').on(t.status, t.evidenceDate),
   index('idx_warnings_type').on(t.type),
 ]);
 
-export const notificationTemplates = sqliteTable('notification_templates', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  key: text('key').notNull(),            // 'late_warning_v1'
-  name: text('name').notNull(),
-  channel: text('channel').notNull(),    // inapp | email | whatsapp
-  kind: text('kind').notNull(),          // announcement | warning_late | warning_absence | ...
-  subject: text('subject'),              // email only
-  body: text('body').notNull(),          // supports {{placeholders}}
-  variables: text('variables').notNull().default('[]'), // JSON: ["employeeName","date"]
-  isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+export const notificationTemplates = mysqlTable('notification_templates', {
+  id: int('id').primaryKey().autoincrement(),
+  key: varchar('key', { length: 128 }).notNull(),
+  name: varchar('name', { length: 191 }).notNull(),
+  channel: varchar('channel', { length: 64 }).notNull(),
+  kind: varchar('kind', { length: 64 }).notNull(),
+  subject: varchar('subject', { length: 255 }),
+  body: text('body').notNull(),
+  variables: varchar('variables', { length: 1024 }).notNull().default('[]'),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: epochMs('created_at').notNull(),
+  updatedAt: epochMs('updated_at').notNull(),
 }, (t) => [
   uniqueIndex('idx_templates_key_channel').on(t.key, t.channel),
   index('idx_templates_kind').on(t.kind),
 ]);
 
-export const notificationLog = sqliteTable('notification_log', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  notificationId: integer('notification_id').references(() => notifications.id),
-  announcementId: integer('announcement_id').references(() => announcements.id),
-  warningId: integer('warning_id').references(() => warnings.id),
-  broadcastId: integer('broadcast_id').references(() => communicationBroadcasts.id),
-  employeeId: integer('employee_id').notNull().references(() => employees.id),
-  channel: text('channel').notNull(),    // inapp | email | whatsapp | sms
-  recipient: text('recipient').notNull(), // email address, phone, or 'inapp'
-  status: text('status').notNull().default('queued'), // queued | sent | delivered | failed | bounced | opened
-  providerId: text('provider_id'),       // Resend message ID, etc.
+export const notificationLog = mysqlTable('notification_log', {
+  id: int('id').primaryKey().autoincrement(),
+  notificationId: int('notification_id').references(() => notifications.id),
+  announcementId: int('announcement_id').references(() => announcements.id),
+  warningId: int('warning_id').references(() => warnings.id),
+  broadcastId: int('broadcast_id').references(() => communicationBroadcasts.id),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  channel: varchar('channel', { length: 64 }).notNull(),
+  recipient: varchar('recipient', { length: 191 }).notNull(),
+  status: varchar('status', { length: 64 }).notNull().default('queued'),
+  providerId: varchar('provider_id', { length: 191 }),
   providerResponse: text('provider_response'),
   errorMessage: text('error_message'),
-  attemptedAt: integer('attempted_at', { mode: 'timestamp_ms' }).notNull(),
-  deliveredAt: integer('delivered_at', { mode: 'timestamp_ms' }),
+  attemptedAt: epochMs('attempted_at').notNull(),
+  deliveredAt: epochMs('delivered_at'),
 }, (t) => [
   index('idx_notif_log_employee').on(t.employeeId),
   index('idx_notif_log_status').on(t.status),
   index('idx_notif_log_channel_date').on(t.channel, t.attemptedAt),
 ]);
 
-export const notificationPreferences = sqliteTable('notification_preferences', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  employeeId: integer('employee_id').notNull().references(() => employees.id),
-  inappEnabled: integer('inapp_enabled', { mode: 'boolean' }).notNull().default(true),
-  emailEnabled: integer('email_enabled', { mode: 'boolean' }).notNull().default(true),
-  whatsappEnabled: integer('whatsapp_enabled', { mode: 'boolean' }).notNull().default(true),
-  warningsEmailEnabled: integer('warnings_email_enabled', { mode: 'boolean' }).notNull().default(true),
-  announcementsEmailEnabled: integer('announcements_email_enabled', { mode: 'boolean' }).notNull().default(true),
-  quietHoursStart: text('quiet_hours_start'), // "22:00"
-  quietHoursEnd: text('quiet_hours_end'),     // "08:00"
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+export const notificationPreferences = mysqlTable('notification_preferences', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  inappEnabled: boolean('inapp_enabled').notNull().default(true),
+  emailEnabled: boolean('email_enabled').notNull().default(true),
+  whatsappEnabled: boolean('whatsapp_enabled').notNull().default(true),
+  warningsEmailEnabled: boolean('warnings_email_enabled').notNull().default(true),
+  announcementsEmailEnabled: boolean('announcements_email_enabled').notNull().default(true),
+  quietHoursStart: varchar('quiet_hours_start', { length: 16 }),
+  quietHoursEnd: varchar('quiet_hours_end', { length: 16 }),
+  updatedAt: epochMs('updated_at').notNull(),
 }, (t) => [
   uniqueIndex('idx_notif_prefs_employee').on(t.employeeId),
 ]);
 
-// ============================================================
-// AUTH — users, sessions, password resets, rate limiting
-// ============================================================
-
-export const users = sqliteTable('users', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  email: text('email').notNull(),
-  employeeId: integer('employee_id').references(() => employees.id),
+export const users = mysqlTable('users', {
+  id: int('id').primaryKey().autoincrement(),
+  email: varchar('email', { length: 191 }).notNull(),
+  employeeId: int('employee_id').references(() => employees.id),
   passwordHash: text('password_hash').notNull(),
-  role: text('role').notNull(),                          // 'super_admin' | 'company_admin' | 'employee'
-  companyId: integer('company_id').references(() => companies.id),   // null = all companies (super admin only)
-  isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
-  mustChangePassword: integer('must_change_password', { mode: 'boolean' }).notNull().default(false),
-  lastLoginAt: integer('last_login_at', { mode: 'timestamp_ms' }),
-  failedLoginCount: integer('failed_login_count').notNull().default(0),
-  lockedUntil: integer('locked_until', { mode: 'timestamp_ms' }),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
-    displayName: text('display_name'),
-  designation: text('designation'),
+  role: varchar('role', { length: 64 }).notNull(),
+  companyId: int('company_id').references(() => companies.id),
+  isActive: boolean('is_active').notNull().default(true),
+  mustChangePassword: boolean('must_change_password').notNull().default(false),
+  lastLoginAt: epochMs('last_login_at'),
+  failedLoginCount: int('failed_login_count').notNull().default(0),
+  lockedUntil: epochMs('locked_until'),
+  createdAt: epochMs('created_at').notNull(),
+  updatedAt: epochMs('updated_at').notNull(),
+  displayName: varchar('display_name', { length: 191 }),
+  designation: varchar('designation', { length: 191 }),
 }, (t) => [
   uniqueIndex('idx_users_email').on(t.email),
   index('idx_users_employee').on(t.employeeId),
 ]);
 
-// 0018_attendance_corrections_payroll — one HR correction per employee per day.
-export const attendanceCorrections = sqliteTable('attendance_corrections', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  employeeId: integer('employee_id').notNull().references(() => employees.id),
-  workDate: text('work_date').notNull(),
-  kind: text('kind').notNull(), // 'present' | 'times'
-  checkIn: text('check_in'),   // 'HH:MM' when kind = 'times'
-  checkOut: text('check_out'),
+export const attendanceCorrections = mysqlTable('attendance_corrections', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  workDate: varchar('work_date', { length: 32 }).notNull(),
+  kind: varchar('kind', { length: 32 }).notNull(),
+  checkIn: varchar('check_in', { length: 16 }),
+  checkOut: varchar('check_out', { length: 16 }),
   reason: text('reason').notNull(),
-  createdBy: text('created_by'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-  updatedBy: text('updated_by'),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  createdBy: varchar('created_by', { length: 191 }),
+  createdAt: epochMs('created_at').notNull(),
+  updatedBy: varchar('updated_by', { length: 191 }),
+  updatedAt: epochMs('updated_at').notNull(),
 }, (t) => [uniqueIndex('idx_attendance_corrections_emp_date').on(t.employeeId, t.workDate)]);
 
-export const userSessions = sqliteTable('user_sessions', {
-  id: text('id').primaryKey(),
-  userId: integer('user_id').notNull().references(() => users.id),
-  tokenHash: text('token_hash').notNull(),
-  csrfToken: text('csrf_token').notNull(),
-  ipAddress: text('ip_address'),
+export const userSessions = mysqlTable('user_sessions', {
+  id: varchar('id', { length: 191 }).primaryKey(),
+  userId: int('user_id').notNull().references(() => users.id),
+  tokenHash: varchar('token_hash', { length: 191 }).notNull(),
+  csrfToken: varchar('csrf_token', { length: 191 }).notNull(),
+  ipAddress: varchar('ip_address', { length: 64 }),
   userAgent: text('user_agent'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-  lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }).notNull(),
-  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
-  revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
+  createdAt: epochMs('created_at').notNull(),
+  lastSeenAt: epochMs('last_seen_at').notNull(),
+  expiresAt: epochMs('expires_at').notNull(),
+  revokedAt: epochMs('revoked_at'),
 }, (t) => [
   uniqueIndex('idx_sessions_token').on(t.tokenHash),
   index('idx_sessions_user').on(t.userId),
 ]);
 
-export const passwordResets = sqliteTable('password_resets', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  userId: integer('user_id').notNull().references(() => users.id),
-  codeHash: text('code_hash').notNull(),
-  attempts: integer('attempts').notNull().default(0),
-  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
-  consumedAt: integer('consumed_at', { mode: 'timestamp_ms' }),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+export const passwordResets = mysqlTable('password_resets', {
+  id: int('id').primaryKey().autoincrement(),
+  userId: int('user_id').notNull().references(() => users.id),
+  codeHash: varchar('code_hash', { length: 191 }).notNull(),
+  attempts: int('attempts').notNull().default(0),
+  expiresAt: epochMs('expires_at').notNull(),
+  consumedAt: epochMs('consumed_at'),
+  createdAt: epochMs('created_at').notNull(),
 }, (t) => [
   index('idx_resets_user').on(t.userId),
 ]);
 
-export const loginAttempts = sqliteTable('login_attempts', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  email: text('email').notNull(),
-  ipAddress: text('ip_address').notNull(),
-  success: integer('success', { mode: 'boolean' }).notNull(),
-  attemptedAt: integer('attempted_at', { mode: 'timestamp_ms' }).notNull(),
+export const loginAttempts = mysqlTable('login_attempts', {
+  id: int('id').primaryKey().autoincrement(),
+  email: varchar('email', { length: 191 }).notNull(),
+  ipAddress: varchar('ip_address', { length: 64 }).notNull(),
+  success: boolean('success').notNull(),
+  attemptedAt: epochMs('attempted_at').notNull(),
 }, (t) => [
   index('idx_login_attempts_email_ip_time').on(t.email, t.ipAddress, t.attemptedAt),
 ]);
 
-export const leaveBalances = sqliteTable('leave_balances', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  employeeId: integer('employee_id').notNull().references(() => employees.id),
-  leaveTypeId: integer('leave_type_id').notNull().references(() => leaveTypes.id),
-  year: integer('year').notNull(),
-  entitled: real('entitled').notNull().default(0),
-  used: real('used').notNull().default(0),
-  pending: real('pending').notNull().default(0),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+export const leaveBalances = mysqlTable('leave_balances', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  leaveTypeId: int('leave_type_id').notNull().references(() => leaveTypes.id),
+  year: int('year').notNull(),
+  entitled: double('entitled').notNull().default(0),
+  used: double('used').notNull().default(0),
+  pending: double('pending').notNull().default(0),
+  updatedAt: epochMs('updated_at').notNull(),
 }, (t) => [
   uniqueIndex('idx_leave_balances_unique').on(t.employeeId, t.leaveTypeId, t.year),
   index('idx_leave_balances_employee').on(t.employeeId),
 ]);
 
-export const leaveApprovers = sqliteTable('leave_approvers', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  companyId: integer('company_id').notNull().references(() => companies.id),
-  leaveTypeId: integer('leave_type_id').references(() => leaveTypes.id),
-  employeeId: integer('employee_id').references(() => employees.id),
-  approverUserId: integer('approver_user_id').notNull().references(() => users.id),
-  priority: integer('priority').notNull().default(1),
-  active: integer('active', { mode: 'boolean' }).notNull().default(true),
+export const leaveApprovers = mysqlTable('leave_approvers', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  leaveTypeId: int('leave_type_id').references(() => leaveTypes.id),
+  employeeId: int('employee_id').references(() => employees.id),
+  approverUserId: int('approver_user_id').notNull().references(() => users.id),
+  priority: int('priority').notNull().default(1),
+  active: boolean('active').notNull().default(true),
 }, (t) => [
   index('idx_leave_approvers_company').on(t.companyId),
   index('idx_leave_approvers_approver').on(t.approverUserId),
 ]);
 
-export const leaveBalanceAudits = sqliteTable('leave_balance_audits', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  companyId: integer('company_id').notNull().references(() => companies.id),
-  employeeId: integer('employee_id').notNull().references(() => employees.id),
-  leaveBalanceId: integer('leave_balance_id').references(() => leaveBalances.id),
-  leaveRequestId: integer('leave_request_id').references(() => leaveRequests.id),
-  action: text('action').notNull(),
+export const leaveBalanceAudits = mysqlTable('leave_balance_audits', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  leaveBalanceId: int('leave_balance_id').references(() => leaveBalances.id),
+  leaveRequestId: int('leave_request_id').references(() => leaveRequests.id),
+  action: varchar('action', { length: 64 }).notNull(),
   reason: text('reason').notNull(),
-  actorUserId: integer('actor_user_id').references(() => users.id),
-  actorEmail: text('actor_email').notNull(),
-  beforeEntitled: real('before_entitled'),
-  afterEntitled: real('after_entitled'),
-  beforeUsed: real('before_used'),
-  afterUsed: real('after_used'),
-  beforePending: real('before_pending'),
-  afterPending: real('after_pending'),
-  beforePaidDays: real('before_paid_days'),
-  afterPaidDays: real('after_paid_days'),
-  beforeUnpaidDays: real('before_unpaid_days'),
-  afterUnpaidDays: real('after_unpaid_days'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  actorUserId: int('actor_user_id').references(() => users.id),
+  actorEmail: varchar('actor_email', { length: 191 }).notNull(),
+  beforeEntitled: double('before_entitled'),
+  afterEntitled: double('after_entitled'),
+  beforeUsed: double('before_used'),
+  afterUsed: double('after_used'),
+  beforePending: double('before_pending'),
+  afterPending: double('after_pending'),
+  beforePaidDays: double('before_paid_days'),
+  afterPaidDays: double('after_paid_days'),
+  beforeUnpaidDays: double('before_unpaid_days'),
+  afterUnpaidDays: double('after_unpaid_days'),
+  createdAt: epochMs('created_at').notNull(),
 }, (t) => [
   index('idx_leave_balance_audits_employee').on(t.employeeId, t.createdAt),
   index('idx_leave_balance_audits_company').on(t.companyId, t.createdAt),
 ]);
 
-// ============================================================
-// TABLES CREATED BY MIGRATIONS 0014–0020 (previously missing here)
-// ============================================================
-
-// 0014_payroll_integrity — salary history (effective from a month)
-export const employeeSalary = sqliteTable('employee_salary', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  employeeId: integer('employee_id').notNull().references(() => employees.id),
-  basicSalary: real('basic_salary').notNull(),
-  providentFund: real('provident_fund').notNull().default(0),
-  accommodation: real('accommodation').notNull().default(0),
-  effectiveMonth: text('effective_month').notNull(),
+export const employeeSalary = mysqlTable('employee_salary', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  basicSalary: double('basic_salary').notNull(),
+  providentFund: double('provident_fund').notNull().default(0),
+  accommodation: double('accommodation').notNull().default(0),
+  effectiveMonth: varchar('effective_month', { length: 32 }).notNull(),
   reason: text('reason'),
-  changedBy: integer('changed_by'),
-  changedByEmail: text('changed_by_email'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  changedBy: int('changed_by'),
+  changedByEmail: varchar('changed_by_email', { length: 191 }),
+  createdAt: epochMs('created_at').notNull(),
 }, (t) => [index('idx_employee_salary_emp_month').on(t.employeeId, t.effectiveMonth)]);
 
-// 0014_payroll_integrity — every payroll change (who, when, why)
-export const payrollAudit = sqliteTable('payroll_audit', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  employeeId: integer('employee_id').notNull(),
-  payrollMonth: text('payroll_month').notNull(),
-  action: text('action').notNull(),
+export const payrollAudit = mysqlTable('payroll_audit', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull(),
+  payrollMonth: varchar('payroll_month', { length: 32 }).notNull(),
+  action: varchar('action', { length: 64 }).notNull(),
   oldValue: text('old_value'),
   newValue: text('new_value'),
   reason: text('reason'),
-  changedBy: integer('changed_by'),
-  changedByEmail: text('changed_by_email'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-}, (t) => [index('idx_payroll_audit_month').on(t.payrollMonth), index('idx_payroll_audit_emp_month').on(t.employeeId, t.payrollMonth)]);
+  changedBy: int('changed_by'),
+  changedByEmail: varchar('changed_by_email', { length: 191 }),
+  createdAt: epochMs('created_at').notNull(),
+}, (t) => [
+  index('idx_payroll_audit_month').on(t.payrollMonth),
+  index('idx_payroll_audit_emp_month').on(t.employeeId, t.payrollMonth),
+]);
 
-export const payrollPolicyAudit = sqliteTable('payroll_policy_audit', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  companyId: integer('company_id').notNull().references(() => companies.id),
-  action: text('action').notNull(),
+export const payrollPolicyAudit = mysqlTable('payroll_policy_audit', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  action: varchar('action', { length: 64 }).notNull(),
   oldValue: text('old_value'),
   newValue: text('new_value'),
   reason: text('reason').notNull(),
-  changedBy: integer('changed_by'),
-  changedByEmail: text('changed_by_email'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  changedBy: int('changed_by'),
+  changedByEmail: varchar('changed_by_email', { length: 191 }),
+  createdAt: epochMs('created_at').notNull(),
 }, (t) => [index('idx_payroll_policy_audit_company_created').on(t.companyId, t.createdAt)]);
 
-// 0015_eod_reports
-export const eodReportSettings = sqliteTable('eod_report_settings', {
-  companyId: integer('company_id').primaryKey().references(() => companies.id),
-  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
-  sendTime: text('send_time').notNull().default('19:00'),
-  timezone: text('timezone').notNull().default('Asia/Karachi'),
-  recipients: text('recipients').notNull().default('[]'), // DEPRECATED (0020): use eodReportRecipients
-  sendOnNonWorkingDays: integer('send_on_non_working_days', { mode: 'boolean' }).notNull().default(false),
-  updatedBy: text('updated_by'),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }),
+export const eodReportSettings = mysqlTable('eod_report_settings', {
+  companyId: int('company_id').primaryKey().references(() => companies.id),
+  enabled: boolean('enabled').notNull().default(false),
+  sendTime: varchar('send_time', { length: 16 }).notNull().default('19:00'),
+  timezone: varchar('timezone', { length: 64 }).notNull().default('Asia/Karachi'),
+  recipients: varchar('recipients', { length: 2048 }).notNull().default('[]'),
+  sendOnNonWorkingDays: boolean('send_on_non_working_days').notNull().default(false),
+  updatedBy: varchar('updated_by', { length: 191 }),
+  updatedAt: epochMs('updated_at'),
 });
 
-// 0015_eod_reports — delivery log. recipients/results are an immutable snapshot of each send (JSON on purpose).
-export const eodReportLog = sqliteTable('eod_report_log', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  companyId: integer('company_id').notNull(),
-  reportDate: text('report_date').notNull(),
-  kind: text('kind').notNull(),
-  status: text('status').notNull(),
-  provider: text('provider'),
-  recipients: text('recipients').notNull().default('[]'),
-  accepted: integer('accepted').notNull().default(0),
-  failed: integer('failed').notNull().default(0),
+export const eodReportLog = mysqlTable('eod_report_log', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull(),
+  reportDate: varchar('report_date', { length: 32 }).notNull(),
+  kind: varchar('kind', { length: 64 }).notNull(),
+  status: varchar('status', { length: 64 }).notNull(),
+  provider: varchar('provider', { length: 64 }),
+  recipients: varchar('recipients', { length: 2048 }).notNull().default('[]'),
+  accepted: int('accepted').notNull().default(0),
+  failed: int('failed').notNull().default(0),
   results: text('results'),
   message: text('message'),
-  attempt: integer('attempt').notNull().default(1),
-  retryOf: integer('retry_of'),
-  triggeredBy: text('triggered_by'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-}, (t) => [index('idx_eod_log_company_date').on(t.companyId, t.reportDate), index('idx_eod_log_created').on(t.createdAt)]);
+  attempt: int('attempt').notNull().default(1),
+  retryOf: int('retry_of'),
+  triggeredBy: varchar('triggered_by', { length: 191 }),
+  createdAt: epochMs('created_at').notNull(),
+}, (t) => [
+  index('idx_eod_log_company_date').on(t.companyId, t.reportDate),
+  index('idx_eod_log_created').on(t.createdAt),
+]);
 
-// 0016_company_email_sender (+ 0030 inventory admin copy)
-export const companyEmailSettings = sqliteTable('company_email_settings', {
-  companyId: integer('company_id').primaryKey().references(() => companies.id),
-  senderName: text('sender_name'),
-  replyTo: text('reply_to'),
-  smtpEnabled: integer('smtp_enabled', { mode: 'boolean' }).notNull().default(false),
-  smtpPreset: text('smtp_preset'),
-  smtpHost: text('smtp_host'),
-  smtpPort: integer('smtp_port'),
-  smtpSecurity: text('smtp_security'),
-  smtpUser: text('smtp_user'),
-  smtpFrom: text('smtp_from'),
+export const companyEmailSettings = mysqlTable('company_email_settings', {
+  companyId: int('company_id').primaryKey().references(() => companies.id),
+  senderName: varchar('sender_name', { length: 191 }),
+  replyTo: varchar('reply_to', { length: 191 }),
+  smtpEnabled: boolean('smtp_enabled').notNull().default(false),
+  smtpPreset: varchar('smtp_preset', { length: 64 }),
+  smtpHost: varchar('smtp_host', { length: 191 }),
+  smtpPort: int('smtp_port'),
+  smtpSecurity: varchar('smtp_security', { length: 32 }),
+  smtpUser: varchar('smtp_user', { length: 191 }),
+  smtpFrom: varchar('smtp_from', { length: 191 }),
   smtpPassEnc: text('smtp_pass_enc'),
-  smtpVerifiedAt: integer('smtp_verified_at', { mode: 'timestamp_ms' }),
+  smtpVerifiedAt: epochMs('smtp_verified_at'),
   smtpLastError: text('smtp_last_error'),
-  inventoryAdminCopy: integer('inventory_admin_copy', { mode: 'boolean' }).notNull().default(false),
-  inventoryAdminEmail: text('inventory_admin_email'),
-  updatedBy: text('updated_by'),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }),
+  inventoryAdminCopy: boolean('inventory_admin_copy').notNull().default(false),
+  inventoryAdminEmail: varchar('inventory_admin_email', { length: 191 }),
+  updatedBy: varchar('updated_by', { length: 191 }),
+  updatedAt: epochMs('updated_at'),
 });
 
-// 0020_normalize_relations — "selected employees" targets of an announcement
-export const announcementRecipients = sqliteTable('announcement_recipients', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  announcementId: integer('announcement_id').notNull().references(() => announcements.id, { onDelete: 'cascade' }),
-  employeeId: integer('employee_id').notNull().references(() => employees.id),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+export const announcementRecipients = mysqlTable('announcement_recipients', {
+  id: int('id').primaryKey().autoincrement(),
+  announcementId: int('announcement_id').notNull().references(() => announcements.id, { onDelete: 'cascade' }),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  createdAt: epochMs('created_at').notNull(),
 }, (t) => [
   uniqueIndex('idx_announcement_recipients_unique').on(t.announcementId, t.employeeId),
   index('idx_announcement_recipients_employee').on(t.employeeId),
 ]);
 
-// 0020_normalize_relations — daily report recipients (one row per company + address)
-export const eodReportRecipients = sqliteTable('eod_report_recipients', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  companyId: integer('company_id').notNull().references(() => companies.id),
-  email: text('email').notNull(), // lower-case
-  createdBy: text('created_by'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+export const eodReportRecipients = mysqlTable('eod_report_recipients', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  email: varchar('email', { length: 191 }).notNull(),
+  createdBy: varchar('created_by', { length: 191 }),
+  createdAt: epochMs('created_at').notNull(),
 }, (t) => [uniqueIndex('idx_eod_report_recipients_unique').on(t.companyId, t.email)]);
 
-// 0029_inventory_v2 — one physical asset per row
-export const inventoryCategories = sqliteTable('inventory_categories', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  companyId: integer('company_id').notNull().references(() => companies.id),
-  name: text('name').notNull(),
-  codePrefix: text('code_prefix').notNull().default(''),
-  active: integer('active', { mode: 'boolean' }).notNull().default(true),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+export const inventoryCategories = mysqlTable('inventory_categories', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  name: varchar('name', { length: 191 }).notNull(),
+  codePrefix: varchar('code_prefix', { length: 32 }).notNull().default(''),
+  active: boolean('active').notNull().default(true),
+  createdAt: epochMs('created_at').notNull(),
+  updatedAt: epochMs('updated_at').notNull(),
 }, (t) => [uniqueIndex('idx_inv_cat_company_name').on(t.companyId, t.name)]);
 
-export const inventoryItems = sqliteTable('inventory_items', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  companyId: integer('company_id').notNull().references(() => companies.id),
-  categoryId: integer('category_id').references(() => inventoryCategories.id),
-  assetCode: text('asset_code').notNull(),
-  name: text('name').notNull(),
-  brand: text('brand'),
-  model: text('model'),
-  serialNo: text('serial_no'),
-  purchaseDate: text('purchase_date'),
-  purchaseCost: real('purchase_cost'),
-  warrantyExpiry: text('warranty_expiry'),
-  validityExpiry: text('validity_expiry'),
-  condition: text('condition').notNull().default('new'),
-  status: text('status').notNull().default('available'),
+export const inventoryItems = mysqlTable('inventory_items', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  categoryId: int('category_id').references(() => inventoryCategories.id),
+  assetCode: varchar('asset_code', { length: 64 }).notNull(),
+  name: varchar('name', { length: 191 }).notNull(),
+  brand: varchar('brand', { length: 128 }),
+  model: varchar('model', { length: 128 }),
+  serialNo: varchar('serial_no', { length: 128 }),
+  purchaseDate: varchar('purchase_date', { length: 32 }),
+  purchaseCost: double('purchase_cost'),
+  warrantyExpiry: varchar('warranty_expiry', { length: 32 }),
+  validityExpiry: varchar('validity_expiry', { length: 32 }),
+  condition: varchar('condition', { length: 64 }).notNull().default('new'),
+  status: varchar('status', { length: 64 }).notNull().default('available'),
   notes: text('notes'),
-  legacyProductId: integer('legacy_product_id'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  legacyProductId: int('legacy_product_id'),
+  createdAt: epochMs('created_at').notNull(),
+  updatedAt: epochMs('updated_at').notNull(),
 }, (t) => [
   uniqueIndex('idx_inv_items_company_code').on(t.companyId, t.assetCode),
   index('idx_inv_items_company_status').on(t.companyId, t.status),
   index('idx_inv_items_category').on(t.companyId, t.categoryId),
 ]);
 
-export const inventoryAllocations = sqliteTable('inventory_allocations', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  itemId: integer('item_id').notNull().references(() => inventoryItems.id),
-  employeeId: integer('employee_id').notNull().references(() => employees.id),
-  companyId: integer('company_id').notNull().references(() => companies.id),
-  allocatedAt: integer('allocated_at', { mode: 'timestamp_ms' }).notNull(),
-  allocatedBy: integer('allocated_by'),
-  conditionAtIssue: text('condition_at_issue'),
-  expectedReturnDate: text('expected_return_date'),
-  returnedAt: integer('returned_at', { mode: 'timestamp_ms' }),
-  returnedBy: integer('returned_by'),
-  conditionAtReturn: text('condition_at_return'),
-  returnReason: text('return_reason'),
+export const inventoryAllocations = mysqlTable('inventory_allocations', {
+  id: int('id').primaryKey().autoincrement(),
+  itemId: int('item_id').notNull().references(() => inventoryItems.id),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  allocatedAt: epochMs('allocated_at').notNull(),
+  allocatedBy: int('allocated_by'),
+  conditionAtIssue: varchar('condition_at_issue', { length: 64 }),
+  expectedReturnDate: varchar('expected_return_date', { length: 32 }),
+  returnedAt: epochMs('returned_at'),
+  returnedBy: int('returned_by'),
+  conditionAtReturn: varchar('condition_at_return', { length: 64 }),
+  returnReason: varchar('return_reason', { length: 191 }),
   returnReasonDetail: text('return_reason_detail'),
   notes: text('notes'),
-  legacyAllocationId: integer('legacy_allocation_id'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  legacyAllocationId: int('legacy_allocation_id'),
+  createdAt: epochMs('created_at').notNull(),
 }, (t) => [
   index('idx_inv_alloc_item').on(t.itemId, t.returnedAt),
   index('idx_inv_alloc_employee').on(t.employeeId, t.returnedAt),
   index('idx_inv_alloc_company').on(t.companyId, t.allocatedAt),
 ]);
+
+const longblob = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return 'longblob';
+  },
+});
+
+export const accessRoles = mysqlTable('access_roles', {
+  id: int('id').primaryKey().autoincrement(),
+  name: varchar('name', { length: 191 }).notNull(),
+  pages: varchar('pages', { length: 2048 }).notNull().default('[]'),
+  isSystem: boolean('is_system').notNull().default(false),
+  createdAt: epochMs('created_at').notNull(),
+  updatedAt: epochMs('updated_at').notNull(),
+  updatedBy: varchar('updated_by', { length: 191 }),
+  companyId: int('company_id').references(() => companies.id),
+});
+
+export const activityLog = mysqlTable('activity_log', {
+  id: int('id').primaryKey().autoincrement(),
+  userId: int('user_id'),
+  userEmail: varchar('user_email', { length: 191 }),
+  userName: varchar('user_name', { length: 191 }),
+  loginRole: varchar('login_role', { length: 64 }),
+  accessRole: varchar('access_role', { length: 191 }),
+  companyId: int('company_id'),
+  page: varchar('page', { length: 191 }),
+  method: varchar('method', { length: 16 }).notNull(),
+  path: varchar('path', { length: 255 }).notNull(),
+  action: varchar('action', { length: 191 }),
+  details: longtext('details'),
+  ip: varchar('ip', { length: 64 }),
+  createdAt: epochMs('created_at').notNull(),
+});
+
+export const designationCategories = mysqlTable('designation_categories', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  department: varchar('department', { length: 191 }).notNull(),
+  name: varchar('name', { length: 191 }).notNull(),
+  createdAt: epochMs('created_at').notNull(),
+}, (t) => [uniqueIndex('idx_desig_cat_unique').on(t.companyId, t.department, t.name)]);
+
+export const employeeLoans = mysqlTable('employee_loans', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  amount: double('amount').notNull(),
+  reason: text('reason').notNull(),
+  installment: double('installment').notNull(),
+  startMonth: varchar('start_month', { length: 32 }).notNull(),
+  disbursedOn: varchar('disbursed_on', { length: 32 }),
+  notes: text('notes'),
+  status: varchar('status', { length: 64 }).notNull().default('active'),
+  createdBy: int('created_by'),
+  createdByEmail: varchar('created_by_email', { length: 191 }),
+  createdAt: epochMs('created_at').notNull(),
+  updatedAt: epochMs('updated_at'),
+  kind: varchar('kind', { length: 32 }).notNull().default('loan'),
+  repayable: boolean('repayable').notNull().default(true),
+});
+
+export const employeePhotos = mysqlTable('employee_photos', {
+  employeeId: int('employee_id').primaryKey().references(() => employees.id, { onDelete: 'cascade' }),
+  data: longtext('data').notNull(),
+  updatedAt: epochMs('updated_at').notNull(),
+});
+
+export const employeeStatusHistory = mysqlTable('employee_status_history', {
+  id: int('id').primaryKey().autoincrement(),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  status: varchar('status', { length: 64 }).notNull(),
+  reason: text('reason'),
+  lastWorkingDay: varchar('last_working_day', { length: 32 }),
+  performanceRating: int('performance_rating'),
+  performanceNotes: text('performance_notes'),
+  changedBy: int('changed_by'),
+  changedByEmail: varchar('changed_by_email', { length: 191 }),
+  createdAt: epochMs('created_at').notNull(),
+});
+
+export const loanRepayments = mysqlTable('loan_repayments', {
+  id: int('id').primaryKey().autoincrement(),
+  loanId: int('loan_id').notNull().references(() => employeeLoans.id),
+  employeeId: int('employee_id').notNull(),
+  payrollMonth: varchar('payroll_month', { length: 32 }).notNull(),
+  amount: double('amount').notNull(),
+  createdAt: epochMs('created_at').notNull(),
+}, (t) => [uniqueIndex('idx_loan_repayments_unique').on(t.loanId, t.payrollMonth)]);
+
+export const scheduledMeetings = mysqlTable('scheduled_meetings', {
+  id: varchar('id', { length: 191 }).primaryKey(),
+  topic: varchar('topic', { length: 255 }).notNull(),
+  meetingCode: varchar('meeting_code', { length: 191 }).notNull(),
+  hostName: varchar('host_name', { length: 191 }).notNull(),
+  hostEmail: varchar('host_email', { length: 191 }),
+  scheduledAt: epochMs('scheduled_at').notNull(),
+  durationMinutes: int('duration_minutes').notNull().default(30),
+  attendees: varchar('attendees', { length: 2048 }).notNull().default('[]'),
+  createdAt: epochMs('created_at').notNull(),
+}, (t) => [uniqueIndex('idx_scheduled_meetings_code').on(t.meetingCode)]);
+
+export const storedFiles = mysqlTable('stored_files', {
+  key: varchar('key', { length: 255 }).primaryKey(),
+  fileName: varchar('file_name', { length: 255 }).notNull(),
+  mime: varchar('mime', { length: 191 }).notNull(),
+  size: int('size').notNull(),
+  chunks: int('chunks').notNull(),
+  createdAt: epochMs('created_at').notNull(),
+});
+
+export const storedFileChunks = mysqlTable('stored_file_chunks', {
+  key: varchar('key', { length: 255 }).notNull(),
+  idx: int('idx').notNull(),
+  data: longblob('data').notNull(),
+}, (t) => [uniqueIndex('idx_stored_file_chunks_pk').on(t.key, t.idx)]);

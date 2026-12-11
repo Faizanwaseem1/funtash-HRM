@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 /** Company-level payroll and attendance policy. Stored as company_rules['payroll.policy']. */
 export type PayrollPolicy = {
   divisorMode: 'calendar' | 'fixed';
@@ -65,7 +66,7 @@ function parseRule(raw: string | null | undefined): unknown {
 }
 
 /** Loads company policies with legacy attendance-rule fallbacks for companies not yet configured. */
-export async function loadPayrollPolicies(db: D1Database, companyIds: number[]) {
+export async function loadPayrollPolicies(db: DbClient, companyIds: number[]) {
   const ids = Array.from(new Set(companyIds.filter(id => Number.isInteger(id) && id > 0)));
   const out = new Map<number, PayrollPolicy>();
   if (!ids.length) return out;

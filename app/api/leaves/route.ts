@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb } from '@/db';
+import { getDb, getPool } from '@/db';
 import { companies, employees, leaveApprovers, leaveBalances, leaveRequests, leaveTypes } from '@/db/schema';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { requireAuth } from '@/app/lib/auth/guard';
 import { approversFor, countLeaveDays, effectiveScope, getOrCreateBalance, isIsoDate } from '@/app/lib/leave/helpers';
 
@@ -186,24 +186,41 @@ export async function POST(req: NextRequest) {
   try {
     if (paidDays > 0 && balance) {
       const reserveField = type.requiresApproval ? 'pending' : 'used';
-      const [, insertResult] = await db.$client.batch([
-        db.$client.prepare(`UPDATE leave_balances
-          SET ${reserveField} = ${reserveField} + ?, updated_at = ?
-          WHERE id = ? AND entitled - used - pending >= ?`)
-          .bind(paidDays, now, balance.id, paidDays),
-        db.$client.prepare(`INSERT INTO leave_requests
-          (employee_id, company_id, leave_type, leave_type_id, starts_on, ends_on,
-           total_days, paid_days, unpaid_days, idempotency_key, is_half_day, half_day_session, reason,
-           status, reviewed_by, reviewed_at)
-          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-          WHERE changes() = 1
-          RETURNING id`)
-          .bind(employeeId, companyId, type.code, type.id, startsOn, endsOn, totalDays, paidDays,
-            unpaidDays, idempotencyKey, isHalfDay ? 1 : 0, isHalfDay ? halfDaySession : null, reason,
-            status, status === 'approved' ? guard.ctx.user.email : null, status === 'approved' ? now : null),
-      ]);
-      const insertRows = (insertResult as D1Result<{ id: number }>).results ?? [];
-      newId = insertRows[0]?.id ?? null;
+      const conn = await getPool().getConnection();
+      try {
+        await conn.beginTransaction();
+        const [updRes] = await conn.query(
+          `UPDATE leave_balances
+           SET ${reserveField} = ${reserveField} + ?, updated_at = ?
+           WHERE id = ? AND entitled - used - pending >= ?`,
+          [paidDays, now, balance.id, paidDays],
+        );
+        const affected = (updRes as { affectedRows?: number }).affectedRows ?? 0;
+        if (affected !== 1) {
+          await conn.rollback();
+          newId = null;
+        } else {
+          const [insRes] = await conn.query(
+            `INSERT INTO leave_requests
+              (employee_id, company_id, leave_type, leave_type_id, starts_on, ends_on,
+               total_days, paid_days, unpaid_days, idempotency_key, is_half_day, half_day_session, reason,
+               status, reviewed_by, reviewed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              employeeId, companyId, type.code, type.id, startsOn, endsOn, totalDays, paidDays,
+              unpaidDays, idempotencyKey, isHalfDay ? 1 : 0, isHalfDay ? halfDaySession : null, reason,
+              status, status === 'approved' ? guard.ctx.user.email : null, status === 'approved' ? now : null,
+            ],
+          );
+          newId = (insRes as { insertId?: number }).insertId ?? null;
+          await conn.commit();
+        }
+      } catch (txErr) {
+        await conn.rollback();
+        throw txErr;
+      } finally {
+        conn.release();
+      }
       if (!newId) {
         const current = await db.select().from(leaveBalances).where(eq(leaveBalances.id, balance.id)).limit(1);
         const remaining = current[0] ? Math.max(0, current[0].entitled - current[0].used - current[0].pending) : 0;
@@ -216,7 +233,7 @@ export async function POST(req: NextRequest) {
         halfDaySession: isHalfDay ? halfDaySession : null, reason, status,
         reviewedBy: status === 'approved' ? guard.ctx.user.email : null,
         reviewedAt: status === 'approved' ? new Date(now) : null,
-      }).returning({ id: leaveRequests.id });
+      }).$returningId();
       newId = insert[0]?.id ?? null;
     }
   } catch (error) {

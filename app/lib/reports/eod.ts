@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 import { platformProvider, sendCompanyEmail } from '@/app/lib/email/sender';
 import { buildDailyAttendance } from '@/app/lib/attendance/daily';
 
@@ -18,7 +19,7 @@ import { buildDailyAttendance } from '@/app/lib/attendance/daily';
  */
 
 export type EodRuntime = {
-  DB: D1Database;
+  DB: DbClient;
   RESEND_API_KEY?: string;
   SMTP_RELAY_URL?: string;
   COMMUNICATION_SENDER_NAME?: string;
@@ -152,7 +153,7 @@ function toSettings(row: Record<string, unknown>): EodSettings {
   };
 }
 
-export async function listSettings(db: D1Database, scope: number | null): Promise<EodSettings[]> {
+export async function listSettings(db: DbClient, scope: number | null): Promise<EodSettings[]> {
   const rows = await db.prepare(
     `SELECT c.id, c.name AS company_name, s.company_id, s.enabled, s.send_time, s.send_time_2, s.timezone,
             (SELECT json_group_array(email) FROM (SELECT r.email FROM eod_report_recipients r WHERE r.company_id = c.id ORDER BY r.id)) AS recipients,
@@ -164,7 +165,7 @@ export async function listSettings(db: D1Database, scope: number | null): Promis
   return rows.results.map(r => toSettings({ ...r, company_id: r.id }));
 }
 
-export async function getSettings(db: D1Database, companyId: number): Promise<EodSettings | null> {
+export async function getSettings(db: DbClient, companyId: number): Promise<EodSettings | null> {
   const row = await db.prepare(
     `SELECT c.id, c.name AS company_name, s.enabled, s.send_time, s.send_time_2, s.timezone,
             (SELECT json_group_array(email) FROM (SELECT r.email FROM eod_report_recipients r WHERE r.company_id = c.id ORDER BY r.id)) AS recipients,
@@ -174,7 +175,7 @@ export async function getSettings(db: D1Database, companyId: number): Promise<Eo
   return row ? toSettings({ ...row, company_id: row.id }) : null;
 }
 
-export async function weekendDays(db: D1Database, companyId: number): Promise<number[]> {
+export async function weekendDays(db: DbClient, companyId: number): Promise<number[]> {
   try {
     const row = await db.prepare(
       "SELECT rule_value FROM company_rules WHERE company_id = ? AND rule_key = 'attendance.weekend_days'",
@@ -186,7 +187,7 @@ export async function weekendDays(db: D1Database, companyId: number): Promise<nu
   }
 }
 
-export async function holidayOn(db: D1Database, companyId: number, date: string): Promise<string | null> {
+export async function holidayOn(db: DbClient, companyId: number, date: string): Promise<string | null> {
   try {
     const row = await db.prepare(
       `SELECT name FROM holidays WHERE (company_id = ? OR company_id IS NULL) AND starts_on <= ? AND ends_on >= ? LIMIT 1`,
@@ -199,7 +200,7 @@ export async function holidayOn(db: D1Database, companyId: number, date: string)
 
 /* ------------------------------------------------------------------ build */
 
-export async function buildEodReport(db: D1Database, companyId: number, date: string, tz: string): Promise<EodReport> {
+export async function buildEodReport(db: DbClient, companyId: number, date: string, tz: string): Promise<EodReport> {
   const company = await db.prepare('SELECT id, name FROM companies WHERE id = ?').bind(companyId).first<{ id: number; name: string }>();
   if (!company) throw new Error('Company not found.');
 
@@ -430,7 +431,7 @@ function toLog(row: Record<string, unknown>): LogEntry {
   };
 }
 
-export async function writeLog(db: D1Database, e: Omit<LogEntry, 'id' | 'createdAt'>) {
+export async function writeLog(db: DbClient, e: Omit<LogEntry, 'id' | 'createdAt'>) {
   const res = await db.prepare(
     `INSERT INTO eod_report_log (company_id, report_date, kind, status, provider, recipients, accepted, failed, results, message, attempt, retry_of, triggered_by, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -441,12 +442,12 @@ export async function writeLog(db: D1Database, e: Omit<LogEntry, 'id' | 'created
   return Number(res.meta.last_row_id);
 }
 
-export async function getLog(db: D1Database, id: number) {
+export async function getLog(db: DbClient, id: number) {
   const row = await db.prepare('SELECT * FROM eod_report_log WHERE id = ?').bind(id).first<Record<string, unknown>>();
   return row ? toLog(row) : null;
 }
 
-export async function listLog(db: D1Database, companyId: number, limit = 30) {
+export async function listLog(db: DbClient, companyId: number, limit = 30) {
   const rows = await db.prepare('SELECT * FROM eod_report_log WHERE company_id = ? ORDER BY created_at DESC LIMIT ?')
     .bind(companyId, limit).all<Record<string, unknown>>();
   return rows.results.map(toLog);
@@ -486,7 +487,7 @@ const RETRY_AFTER_MS = 15 * 60 * 1000;
  */
 export async function schedulerTick(rt: EodRuntime, now = Date.now()) {
   await rt.DB.prepare(
-    `INSERT INTO app_settings (key, value) VALUES ('eod_scheduler_last_tick', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    `INSERT INTO app_settings (key, value) VALUES ('eod_scheduler_last_tick', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)`,
   ).bind(String(now)).run();
 
   const outcomes: { companyId: number; action: string }[] = [];

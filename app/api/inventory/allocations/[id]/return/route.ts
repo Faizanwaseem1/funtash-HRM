@@ -1,4 +1,5 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import type { PlatformEmailEnv } from '@/app/lib/email/sender';
@@ -6,7 +7,7 @@ import { ITEM_CONDITIONS, RETURN_REASONS, karachiToday } from '@/app/lib/invento
 import { notifyInventoryReturned } from '@/app/lib/inventory/notify';
 import { ITEM_SELECT, mapItem, type InvItemRow } from '@/app/lib/inventory/queries';
 
-const runtime = env as unknown as PlatformEmailEnv & { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as PlatformEmailEnv & { DB: DbClient };
 const isAdmin = (role: string) => role === 'super_admin' || role === 'company_admin';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 

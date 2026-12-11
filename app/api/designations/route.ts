@@ -103,7 +103,7 @@ export async function POST(request: Request) {
       companyId = auth.scope;
     }
 
-    const inserted = await db
+    const [{ id: insertedId }] = await db
       .insert(designations)
       .values({
         companyId,
@@ -112,8 +112,8 @@ export async function POST(request: Request) {
         department: body.department.trim(),
         isActive: body.status !== 'Archived',
       })
-      .returning();
-    const row = inserted[0];
+      .$returningId();
+    const [row] = await db.select().from(designations).where(eq(designations.id, insertedId)).limit(1);
     const companyRow = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, row.companyId)).limit(1);
 
     return NextResponse.json({

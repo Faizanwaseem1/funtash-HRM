@@ -1,3 +1,4 @@
+import type { DbClient, PreparedStatement } from '@/db';
 /**
  * Employee loans, support and payroll.
  *  - Loan / repayable support: each active one (start month reached, "Deduct from salary" = Yes) takes its installment,
@@ -29,16 +30,16 @@ type Row = { employeeId: number; status: string; netSalary: number };
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Loan lines already saved for a processed month. */
-async function processedLines(db: D1Database, employeeIds: number[], month: string) {
+async function processedLines(db: DbClient, employeeIds: number[], month: string) {
   const out = new Map<number, LoanLine[]>();
   if (!employeeIds.length) return out;
   const res = await db.prepare(
     `SELECT r.employee_id, r.loan_id, r.amount, l.reason, COALESCE(l.kind, 'loan') AS kind, l.amount AS total,
             (SELECT COALESCE(SUM(x.amount), 0) FROM loan_repayments x WHERE x.loan_id = r.loan_id AND x.payroll_month <= ?) AS repaid
        FROM loan_repayments r JOIN employee_loans l ON l.id = r.loan_id
-      WHERE r.payroll_month = ? AND r.employee_id IN (SELECT value FROM json_each(?))
+      WHERE r.payroll_month = ? AND r.employee_id IN (${employeeIds.map(() => '?').join(',')})
       ORDER BY r.loan_id`,
-  ).bind(month, month, JSON.stringify(employeeIds)).all<Record<string, number | string>>();
+  ).bind(month, month, ...employeeIds).all<Record<string, number | string>>();
   for (const x of res.results ?? []) {
     const id = Number(x.employee_id);
     const list = out.get(id) ?? [];
@@ -52,7 +53,7 @@ async function processedLines(db: D1Database, employeeIds: number[], month: stri
 }
 
 /** Repayable loans / support that are deducted ("Deduct from salary" = Yes), with what was repaid in OTHER months. */
-async function openLoans(db: D1Database, employeeIds: number[], month: string) {
+async function openLoans(db: DbClient, employeeIds: number[], month: string) {
   const out = new Map<number, { id: number; reason: string; kind: string; amount: number; installment: number; repaid: number }[]>();
   if (!employeeIds.length) return out;
   const res = await db.prepare(
@@ -60,9 +61,9 @@ async function openLoans(db: D1Database, employeeIds: number[], month: string) {
             (SELECT COALESCE(SUM(r.amount), 0) FROM loan_repayments r WHERE r.loan_id = l.id AND r.payroll_month <> ?) AS repaid
        FROM employee_loans l
       WHERE l.status = 'active' AND COALESCE(l.repayable, 1) = 1 AND l.start_month <= ?
-        AND l.employee_id IN (SELECT value FROM json_each(?))
+        AND l.employee_id IN (${employeeIds.map(() => '?').join(',')})
       ORDER BY l.start_month, l.id`,
-  ).bind(month, month, JSON.stringify(employeeIds)).all<Record<string, number | string>>();
+  ).bind(month, month, ...employeeIds).all<Record<string, number | string>>();
   for (const x of res.results ?? []) {
     const id = Number(x.employee_id);
     const list = out.get(id) ?? [];
@@ -73,15 +74,15 @@ async function openLoans(db: D1Database, employeeIds: number[], month: string) {
 }
 
 /** Non-repayable support paid with this month's salary. */
-async function supportFor(db: D1Database, employeeIds: number[], month: string) {
+async function supportFor(db: DbClient, employeeIds: number[], month: string) {
   const out = new Map<number, SupportLine[]>();
   if (!employeeIds.length) return out;
   const res = await db.prepare(
     `SELECT id, employee_id, reason, amount FROM employee_loans
       WHERE COALESCE(repayable, 1) = 0 AND status <> 'cancelled' AND start_month = ?
-        AND employee_id IN (SELECT value FROM json_each(?))
+        AND employee_id IN (${employeeIds.map(() => '?').join(',')})
       ORDER BY id`,
-  ).bind(month, JSON.stringify(employeeIds)).all<Record<string, number | string>>();
+  ).bind(month, ...employeeIds).all<Record<string, number | string>>();
   for (const x of res.results ?? []) {
     const id = Number(x.employee_id);
     const list = out.get(id) ?? [];
@@ -92,13 +93,13 @@ async function supportFor(db: D1Database, employeeIds: number[], month: string) 
 }
 
 /** Support amounts frozen on processed salary records. */
-async function processedSupport(db: D1Database, employeeIds: number[], month: string) {
+async function processedSupport(db: DbClient, employeeIds: number[], month: string) {
   const out = new Map<number, number>();
   if (!employeeIds.length) return out;
   const res = await db.prepare(
     `SELECT employee_id, COALESCE(support_amount, 0) AS amount FROM salary_records
-      WHERE payroll_month = ? AND status = 'processed' AND employee_id IN (SELECT value FROM json_each(?))`,
-  ).bind(month, JSON.stringify(employeeIds)).all<{ employee_id: number; amount: number }>();
+      WHERE payroll_month = ? AND status = 'processed' AND employee_id IN (${employeeIds.map(() => '?').join(',')})`,
+  ).bind(month, ...employeeIds).all<{ employee_id: number; amount: number }>();
   for (const x of res.results ?? []) out.set(Number(x.employee_id), Number(x.amount) || 0);
   return out;
 }
@@ -110,7 +111,7 @@ export type WithLoans<T> = T & { loanDeduction: number; loanDetails: LoanLine[];
  * Drafts: support is added to netSalary, then loan installments are taken off.
  * Processed rows already have both inside their saved net salary.
  */
-export async function applyLoans<T extends Row>(db: D1Database, rows: T[], month: string): Promise<WithLoans<T>[]> {
+export async function applyLoans<T extends Row>(db: DbClient, rows: T[], month: string): Promise<WithLoans<T>[]> {
   const processedIds = rows.filter(r => r.status === 'processed').map(r => Number(r.employeeId));
   const draftIds = rows.filter(r => r.status !== 'processed').map(r => Number(r.employeeId));
   const allIds = rows.map(r => Number(r.employeeId));
@@ -153,14 +154,14 @@ export async function applyLoans<T extends Row>(db: D1Database, rows: T[], month
 }
 
 /** Saves this month's repayments for one employee (on Process) and closes fully repaid loans. */
-export async function recordRepayments(db: D1Database, employeeId: number, month: string, lines: LoanLine[]) {
+export async function recordRepayments(db: DbClient, employeeId: number, month: string, lines: LoanLine[]) {
   const now = Date.now();
-  const stmts: D1PreparedStatement[] = [];
+  const stmts: PreparedStatement[] = [];
   for (const l of lines) {
     if (!(l.amount > 0)) continue;
     stmts.push(db.prepare(
       `INSERT INTO loan_repayments (loan_id, employee_id, payroll_month, amount, created_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(loan_id, payroll_month) DO UPDATE SET amount = excluded.amount, created_at = excluded.created_at`,
+       ON DUPLICATE KEY UPDATE amount = VALUES(amount), created_at = VALUES(created_at)`,
     ).bind(l.loanId, employeeId, month, l.amount, now));
     stmts.push(db.prepare(
       `UPDATE employee_loans SET status = 'closed', updated_at = ?
@@ -171,18 +172,18 @@ export async function recordRepayments(db: D1Database, employeeId: number, month
 }
 
 /** Undo a month's repayments (on Reopen). Support stays attached to its month and is re-added when processed again. */
-export async function undoRepayments(db: D1Database, employeeIds: number[], month: string) {
+export async function undoRepayments(db: DbClient, employeeIds: number[], month: string) {
   if (!employeeIds.length) return;
-  const ids = JSON.stringify(employeeIds);
+  const ph = employeeIds.map(() => '?').join(',');
   await db.batch([
-    db.prepare(`DELETE FROM loan_repayments WHERE payroll_month = ? AND employee_id IN (SELECT value FROM json_each(?))`).bind(month, ids),
+    db.prepare(`DELETE FROM loan_repayments WHERE payroll_month = ? AND employee_id IN (${ph})`).bind(month, ...employeeIds),
     db.prepare(
       `UPDATE employee_loans SET status = 'active', updated_at = ?
-        WHERE status = 'closed' AND COALESCE(repayable, 1) = 1 AND employee_id IN (SELECT value FROM json_each(?))
+        WHERE status = 'closed' AND COALESCE(repayable, 1) = 1 AND employee_id IN (${ph})
           AND amount > (SELECT COALESCE(SUM(amount), 0) + 0.005 FROM loan_repayments WHERE loan_id = employee_loans.id)`,
-    ).bind(Date.now(), ids),
+    ).bind(Date.now(), ...employeeIds),
     db.prepare(
-      `UPDATE salary_records SET support_amount = 0 WHERE payroll_month = ? AND employee_id IN (SELECT value FROM json_each(?))`,
-    ).bind(month, ids),
+      `UPDATE salary_records SET support_amount = 0 WHERE payroll_month = ? AND employee_id IN (${ph})`,
+    ).bind(month, ...employeeIds),
   ]);
 }

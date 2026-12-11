@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { PunchApi, PunchStats } from '@/app/types/hrm';
-import { Field, PageHeader, Rule, Summary } from '@/app/components/common/UI';
+import { PageHeader, Summary } from '@/app/components/common/UI';
 import { AttendanceInspector } from './AttendanceInspector';
 import { CompanyAttendanceGrid } from './CompanyAttendanceGrid';
 import { EmployeeAttendanceExport } from './EmployeeAttendanceExport';

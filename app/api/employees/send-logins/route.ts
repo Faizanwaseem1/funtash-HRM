@@ -1,11 +1,11 @@
-import { env } from 'cloudflare:workers';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { hashPassword } from '@/app/lib/auth/password';
 import { EMAIL_RE, requireUserAdmin } from '@/app/lib/auth/users-admin';
 import { sendLoginEmail } from '@/app/lib/auth/login-email';
 
 // Same env as the email sender (DB + mail service settings).
-const runtime = env as unknown as Parameters<typeof sendLoginEmail>[0];
+const runtime = getRuntimeEnv() as unknown as Parameters<typeof sendLoginEmail>[0];
 
 /** 12 characters, always with upper case, lower case and a digit (meets checkPasswordStrength). No look-alike characters. */
 function tempPassword() {

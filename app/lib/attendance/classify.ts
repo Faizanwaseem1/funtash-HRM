@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 // Shared classifier for biometric attendance records. The company shift rules are also consumed by payroll.
 import { DEFAULT_PAYROLL_POLICY, loadPayrollPolicies, type PayrollPolicy } from '@/app/lib/payroll/policy';
 import { karachiDay, karachiMinuteOfDay } from './punch-types';
@@ -19,7 +20,7 @@ function scheduledAt(workDate: string, time: string, policy: PayrollPolicy) {
     + Math.floor(relative / 1440) * 86400000;
 }
 
-export async function attendanceWorkDate(db: D1Database, companyId: number | null, punchAtMs: number) {
+export async function attendanceWorkDate(db: DbClient, companyId: number | null, punchAtMs: number) {
   if (companyId == null) return karachiDay(punchAtMs);
   const policy = (await loadPayrollPolicies(db, [companyId])).get(companyId) ?? DEFAULT_PAYROLL_POLICY;
   const start = minutes(policy.shiftStart);
@@ -35,7 +36,7 @@ export async function attendanceWorkDate(db: D1Database, companyId: number | nul
 }
 
 export async function classifyPunch(
-  db: D1Database,
+  db: DbClient,
   companyId: number | null,
   workDate: string,
   punchAtMs: number,
@@ -67,7 +68,7 @@ export async function classifyPunch(
   return { status: 'present', lateMinutes: 0, reason: 'on time' };
 }
 
-async function getWeekendDays(db: D1Database, companyId: number | null): Promise<number[]> {
+async function getWeekendDays(db: DbClient, companyId: number | null): Promise<number[]> {
   if (!companyId) return [6, 0];
   try {
     const row = await db.prepare(
@@ -79,7 +80,7 @@ async function getWeekendDays(db: D1Database, companyId: number | null): Promise
   } catch { return [6, 0]; }
 }
 
-async function isHolidayForCompany(db: D1Database, companyId: number | null, workDate: string): Promise<boolean> {
+async function isHolidayForCompany(db: DbClient, companyId: number | null, workDate: string): Promise<boolean> {
   if (!companyId) return false;
   try {
     const row = await db.prepare(

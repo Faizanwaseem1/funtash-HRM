@@ -1,4 +1,5 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import type { PlatformEmailEnv } from '@/app/lib/email/sender';
@@ -6,7 +7,7 @@ import { ITEM_CONDITIONS, karachiToday } from '@/app/lib/inventory/constants';
 import { notifyInventoryAllocated } from '@/app/lib/inventory/notify';
 import { parseProductKey, productMatchSql } from '@/app/lib/inventory/product';
 
-const runtime = env as unknown as PlatformEmailEnv & { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as PlatformEmailEnv & { DB: DbClient };
 const isAdmin = (role: string) => role === 'super_admin' || role === 'company_admin';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -19,7 +20,7 @@ type Picked = {
 };
 
 async function availableUnits(
-  db: D1Database,
+  db: DbClient,
   companyId: number,
   productKey: string,
 ): Promise<{ id: number; name: string }[]> {
@@ -39,8 +40,8 @@ async function revertStatuses(ids: number[], stamp: number) {
   if (!ids.length) return;
   await runtime.DB.prepare(
     `UPDATE inventory_items SET status = 'available', updated_at = ?
-      WHERE id IN (SELECT value FROM json_each(?)) AND status = 'allocated' AND updated_at = ?`,
-  ).bind(Date.now(), JSON.stringify(ids), stamp).run();
+      WHERE id IN (${ids.map(() => '?').join(',')}) AND status = 'allocated' AND updated_at = ?`,
+  ).bind(Date.now(), ...ids, stamp).run();
 }
 
 /**
@@ -267,15 +268,15 @@ export async function POST(request: Request) {
     throw e;
   }
 
-  const mailItems = (await runtime.DB.prepare(
+  const mailItems = ids.length ? (await runtime.DB.prepare(
     `SELECT i.name, i.asset_code, i.condition, cat.name AS category
        FROM inventory_items i
        LEFT JOIN inventory_categories cat ON cat.id = i.category_id
-      WHERE i.id IN (SELECT value FROM json_each(?))
+      WHERE i.id IN (${ids.map(() => '?').join(',')})
       ORDER BY i.id`,
-  ).bind(JSON.stringify(ids)).all<{
+  ).bind(...ids).all<{
     name: string; asset_code: string; condition: string; category: string | null;
-  }>()).results ?? [];
+  }>()).results ?? [] : [];
 
   const admin = await runtime.DB.prepare(
     `SELECT display_name, email FROM users WHERE id = ?`,

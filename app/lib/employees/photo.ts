@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 /** Server helpers for employee profile photos (table employee_photos). */
 const MAX_BYTES = 400_000; // ~300 KB image after base64
 
@@ -7,17 +8,17 @@ export function validPhoto(value: unknown): string | null {
   return s.length <= MAX_BYTES ? s : null;
 }
 
-export async function savePhoto(db: D1Database, employeeId: number, dataUrl: string) {
+export async function savePhoto(db: DbClient, employeeId: number, dataUrl: string) {
   const now = Date.now();
   await db.prepare(
     `INSERT INTO employee_photos (employee_id, data, updated_at) VALUES (?, ?, ?)
-     ON CONFLICT(employee_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+     ON DUPLICATE KEY UPDATE data = VALUES(data), updated_at = VALUES(updated_at)`,
   ).bind(employeeId, dataUrl, now).run();
   return now;
 }
 
 /** id → photo URL for the employees that have a photo. Never throws (returns an empty map if the table is missing). */
-export async function photoUrls(db: D1Database, ids: number[]): Promise<Map<number, string>> {
+export async function photoUrls(db: DbClient, ids: number[]): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   for (let i = 0; i < ids.length; i += 90) {
     const part = ids.slice(i, i + 90);

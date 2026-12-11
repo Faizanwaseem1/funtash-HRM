@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
       priority,
       active: true,
     })
-    .returning({ id: leaveApprovers.id });
+    .$returningId();
 
   return NextResponse.json({ success: true, id: insert[0]?.id });
 }

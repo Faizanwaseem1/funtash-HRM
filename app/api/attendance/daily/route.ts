@@ -1,10 +1,11 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import { DATE_RE, buildDailyAttendance } from '@/app/lib/attendance/daily';
 import { employeeIdsOnDevice, readDeviceFilter } from '@/app/lib/biometric/device-filter';
 
-const runtime = env as unknown as { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
 const MAX_DAYS = 400;
 const MAX_EMPLOYEES = 500;

@@ -1,4 +1,5 @@
-import { env } from 'cloudflare:workers';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { saveFile } from '@/app/lib/fileStorage';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
@@ -8,7 +9,7 @@ import { employeeOnDeviceCondition, readDeviceFilter } from '@/app/lib/biometric
 import { readInactivation, recordStatusChange } from '@/app/lib/employees/inactivation';
 import { heldAssets } from '@/app/lib/inventory/queries';
 
-const runtime = env as unknown as { DB: D1Database };
+const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
 /* ---------- GET: list employees, scoped by role ---------- */
 export async function GET(request: Request) {

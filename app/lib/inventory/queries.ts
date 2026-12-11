@@ -1,3 +1,4 @@
+import type { DbClient } from '@/db';
 import { expiryBadge, type ExpiryBadge } from './constants';
 
 export type InvItemRow = {
@@ -87,7 +88,7 @@ export const ITEM_SELECT = `
 `;
 
 /** Open allocations for one or more employees (inactive gate). */
-export async function heldAssets(db: D1Database, employeeIds: number[]) {
+export async function heldAssets(db: DbClient, employeeIds: number[]) {
   if (!employeeIds.length) return [];
   const rows = (await db.prepare(
     `SELECT a.id AS allocation_id, a.employee_id, e.staff_id AS employee_code, e.full_name AS employee_name,
@@ -97,9 +98,9 @@ export async function heldAssets(db: D1Database, employeeIds: number[]) {
        JOIN employees e ON e.id = a.employee_id
        JOIN companies c ON c.id = i.company_id
       WHERE a.returned_at IS NULL
-        AND a.employee_id IN (SELECT value FROM json_each(?))
+        AND a.employee_id IN (${employeeIds.map(() => '?').join(',')})
       ORDER BY e.full_name, i.asset_code`,
-  ).bind(JSON.stringify(employeeIds)).all<Record<string, unknown>>()).results ?? [];
+  ).bind(...employeeIds).all<Record<string, unknown>>()).results ?? [];
   return rows.map(r => ({
     allocationId: Number(r.allocation_id),
     employeeId: Number(r.employee_id),
@@ -118,7 +119,7 @@ export async function heldAssets(db: D1Database, employeeIds: number[]) {
   }));
 }
 
-export async function nextAssetCode(db: D1Database, companyId: number, prefix: string) {
+export async function nextAssetCode(db: DbClient, companyId: number, prefix: string) {
   const p = (prefix || 'XX').toUpperCase().slice(0, 8);
   const like = `${p}-%`;
   const row = await db.prepare(

@@ -1,3 +1,4 @@
-export type CommunicationRuntime={DB:D1Database;HRM_OWNER_EMAIL?:string;HRM_REMOTE_ORIGIN?:string;RESEND_API_KEY?:string;SMTP_RELAY_URL?:string;COMMUNICATION_SENDER_NAME?:string;COMMUNICATION_SENDER_EMAIL?:string;SMTP_HOST?:string;SMTP_PORT?:string;SMTP_USER?:string;SMTP_PASS?:string;WHATSAPP_ACCESS_TOKEN?:string;WHATSAPP_PHONE_NUMBER_ID?:string;WHATSAPP_API_VERSION?:string;WHATSAPP_TEMPLATE_NAME?:string;WHATSAPP_TEMPLATE_LANGUAGE?:string};
+import type { DbClient } from '@/db';
+export type CommunicationRuntime={DB:DbClient;HRM_OWNER_EMAIL?:string;HRM_REMOTE_ORIGIN?:string;RESEND_API_KEY?:string;SMTP_RELAY_URL?:string;COMMUNICATION_SENDER_NAME?:string;COMMUNICATION_SENDER_EMAIL?:string;SMTP_HOST?:string;SMTP_PORT?:string;SMTP_USER?:string;SMTP_PASS?:string;WHATSAPP_ACCESS_TOKEN?:string;WHATSAPP_PHONE_NUMBER_ID?:string;WHATSAPP_API_VERSION?:string;WHATSAPP_TEMPLATE_NAME?:string;WHATSAPP_TEMPLATE_LANGUAGE?:string};
 export type ChannelResult={status:'accepted'|'partial'|'failed'|'not_configured'|'not_selected';accepted:number;failed:number;skipped:number;message:string};
 export type BroadcastChannel='email'|'whatsapp';

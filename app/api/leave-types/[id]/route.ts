@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb } from '@/db';
+import { getDb, getPool } from '@/db';
 import { employees, leaveBalanceAudits, leaveBalances, leaveRequests, leaveTypes } from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { requireAuth } from '@/app/lib/auth/guard';
@@ -16,10 +16,11 @@ async function loadScoped(id: number, user: { role: string; companyId: number | 
   return { db, type };
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireAuth(req, { roles: ['company_admin', 'super_admin'] });
   if (!guard.ok) return guard.response;
-  const id = Number(params.id);
+  const { id: rawId } = await params;
+  const id = Number(rawId);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
   const loaded = await loadScoped(id, guard.ctx.user);
   if ('error' in loaded) return loaded.error;
@@ -110,10 +111,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   return NextResponse.json({ success: true, balancesUpdated });
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireAuth(req, { roles: ['company_admin', 'super_admin'] });
   if (!guard.ok) return guard.response;
-  const id = Number(params.id);
+  const { id: rawId } = await params;
+  const id = Number(rawId);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
   const loaded = await loadScoped(id, guard.ctx.user);
   if ('error' in loaded) return loaded.error;
@@ -138,27 +140,41 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       )).limit(1);
       const balance = balanceRows[0];
       if (balance) {
-        const [, result] = await loaded.db.$client.batch([
-          loaded.db.$client.prepare('UPDATE leave_balances SET pending = MAX(0, pending - ?), updated_at = ? WHERE id = ?')
-            .bind(request.paidDays, now, balance.id),
-          loaded.db.$client.prepare(`UPDATE leave_requests SET status = 'cancelled', reviewed_by = ?, reviewed_at = ?
-            WHERE id = ? AND status = 'pending' AND changes() = 1 RETURNING id`)
-            .bind(guard.ctx.user.email, now, request.id),
-        ]);
-        if ((result as D1Result<{ id: number }>).results?.length) cancelledRequests++;
+        const conn = await getPool().getConnection();
+        try {
+          await conn.beginTransaction();
+          await conn.query(
+            'UPDATE leave_balances SET pending = GREATEST(0, pending - ?), updated_at = ? WHERE id = ?',
+            [request.paidDays, now, balance.id],
+          );
+          const [updRes] = await conn.query(
+            `UPDATE leave_requests SET status = 'cancelled', reviewed_by = ?, reviewed_at = ?
+             WHERE id = ? AND status = 'pending'`,
+            [guard.ctx.user.email, now, request.id],
+          );
+          if (((updRes as { affectedRows?: number }).affectedRows ?? 0) === 1) {
+            await conn.commit();
+            cancelledRequests++;
+          } else {
+            await conn.rollback();
+          }
+        } catch (err) {
+          await conn.rollback();
+          throw err;
+        } finally {
+          conn.release();
+        }
       } else {
-        const result = await loaded.db.update(leaveRequests)
+        const [result] = await loaded.db.update(leaveRequests)
           .set({ status: 'cancelled', reviewedBy: guard.ctx.user.email, reviewedAt: new Date(now) })
-          .where(and(eq(leaveRequests.id, request.id), eq(leaveRequests.status, 'pending')))
-          .returning({ id: leaveRequests.id });
-        if (result[0]) cancelledRequests++;
+          .where(and(eq(leaveRequests.id, request.id), eq(leaveRequests.status, 'pending')));
+        if ((result as { affectedRows?: number }).affectedRows) cancelledRequests++;
       }
     } else {
-      const result = await loaded.db.update(leaveRequests)
+      const [result] = await loaded.db.update(leaveRequests)
         .set({ status: 'cancelled', reviewedBy: guard.ctx.user.email, reviewedAt: new Date(now) })
-        .where(and(eq(leaveRequests.id, request.id), eq(leaveRequests.status, 'pending')))
-        .returning({ id: leaveRequests.id });
-      if (result[0]) cancelledRequests++;
+        .where(and(eq(leaveRequests.id, request.id), eq(leaveRequests.status, 'pending')));
+      if ((result as { affectedRows?: number }).affectedRows) cancelledRequests++;
     }
   }
 
