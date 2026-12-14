@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AnnouncementItem,
   DesignationItem,
@@ -385,10 +385,10 @@ export default function Home() {
     setNotificationsOpen(false);
   };
 
-  const flash = (message: string) => {
+  const flash = useCallback((message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(''), 2800);
-  };
+  }, []);
 
   // If loading session, render minimal clean loading container
   if (checkingAuth) {
