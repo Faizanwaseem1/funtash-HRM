@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
-import { DATE_RE, buildEodReport, getSettings, localNow, renderEodHtml, renderEodSubject } from '@/app/lib/reports/eod';
+import {
+  DATE_RE, buildAttendanceReport, buildEodReport, getSettings, localNow,
+  renderAttendanceHtml, renderAttendanceSubject, renderEodHtml, renderEodSubject,
+} from '@/app/lib/reports/eod';
 import { companyAllowed, eodRuntime as rt, requireReportAdmin } from '@/app/lib/reports/eod-auth';
 
-/** GET /api/reports/eod/preview?companyId=1&date=YYYY-MM-DD — the exact email, without sending. */
+/** GET /api/reports/eod/preview?companyId=1&date=YYYY-MM-DD[&reportType=morning|evening] — the exact email, without sending. */
 export async function GET(request: Request) {
   const g = await requireReportAdmin(request);
   if ('response' in g) return g.response;
@@ -13,7 +16,12 @@ export async function GET(request: Request) {
   if (!settings) return NextResponse.json({ error: 'Company not found.' }, { status: 404 });
   const date = searchParams.get('date') || localNow(settings.timezone).date;
   if (!DATE_RE.test(date)) return NextResponse.json({ error: 'Invalid date.' }, { status: 400 });
+  const reportType = searchParams.get('reportType');
   try {
+    if (reportType === 'morning' || reportType === 'evening') {
+      const report = await buildAttendanceReport(rt.DB, companyId, date, settings.timezone, reportType);
+      return NextResponse.json({ subject: renderAttendanceSubject(report), html: renderAttendanceHtml(report), report });
+    }
     const report = await buildEodReport(rt.DB, companyId, date, settings.timezone);
     return NextResponse.json({ subject: renderEodSubject(report), html: renderEodHtml(report), report });
   } catch (e) {
