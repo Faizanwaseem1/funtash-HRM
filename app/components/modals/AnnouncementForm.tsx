@@ -8,7 +8,7 @@ type CompanyOption = { id: number; name: string };
 type EmployeeOption = { id: number; name: string; code: string; hasEmail: boolean };
 type EmailResult = { recipients: number; sent: number; failed: number; skipped: number; firstError: string | null } | null;
 
-const inputStyle = { border: '1px solid #dfe5ec', borderRadius: 7, padding: 10, fontSize: 12, outline: 0, fontFamily: 'inherit' } as const;
+const inputStyle = { border: '1px solid #cbd5e1', borderRadius: 8, padding: '10px 12px', fontSize: 12.5, outline: 0, fontFamily: 'inherit' } as const;
 
 export function AnnouncementForm({
   onAdd,
@@ -173,7 +173,19 @@ export function AnnouncementForm({
 
   /* ---------------- the form ---------------- */
   return (
-    <form className="form-grid" onSubmit={submit}>
+    <>
+      <div className="form-step-banner">
+        <div className="form-step-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11l18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>
+        </div>
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Publish announcement</div>
+          <div style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
+            Target specific companies or employees and optionally send via email.
+          </div>
+        </div>
+      </div>
+      <form className="form-grid" onSubmit={submit}>
       <label className="field">
         <span>Category *</span>
         <select value={category} onChange={e => setCategory(e.target.value as AnnouncementCategory)}>
@@ -305,5 +317,6 @@ export function AnnouncementForm({
         </button>
       </div>
     </form>
+    </>
   );
 }

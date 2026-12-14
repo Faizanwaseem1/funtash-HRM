@@ -15,7 +15,11 @@ export type Employee = {
   cnic: string;
   dob: string;
   maritalStatus: 'Single' | 'Married' | 'Other';
+  gender?: string;
+  nationality?: string;
+  bloodGroup?: string;
   address: string;
+  permanentAddress?: string;
   workingEmail: string;
   phone: string;
   whatsapp: string;
@@ -24,8 +28,15 @@ export type Employee = {
   company: string;
   designation: string;
   department: string;
-  category: 'Permanent' | 'Probation' | 'Contractual' | 'Internee' | 'Not configured';
+  branch?: string;
+  reportingManagerId?: number | null;
+  reportingManagerName?: string;
+  category: 'Permanent' | 'Probation' | 'Contractual' | 'Internee' | 'Part-time' | 'Not configured';
   joined: string;
+  probationEndDate?: string;
+  confirmationDate?: string;
+  shiftStart?: string;
+  shiftEnd?: string;
   highestDegree: string;
   educationVerified: 'Verified' | 'Pending' | 'Rejected';
   nadraVerified: boolean;
@@ -40,7 +51,7 @@ export type Employee = {
     phone: string;
     whatsapp: string;
   };
-  status: 'Active' | 'Inactive';
+  status: 'Active' | 'Inactive' | 'active' | 'probation' | 'inactive' | 'resigned' | 'terminated' | 'suspended';
   initials: string;
   tone: string;
   portalPassword?: string;

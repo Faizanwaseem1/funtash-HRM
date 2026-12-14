@@ -11,6 +11,13 @@ import { heldAssets } from '@/app/lib/inventory/queries';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
+const NON_ACTIVE_STATUSES = new Set(['inactive', 'resigned', 'terminated', 'suspended']);
+const VALID_STATUSES = new Set(['active', 'probation', 'inactive', 'resigned', 'terminated', 'suspended']);
+function normalizeStatus(v: unknown, fallback = 'active'): string {
+  const s = String(v ?? fallback).trim().toLowerCase();
+  return VALID_STATUSES.has(s) ? s : fallback;
+}
+
 /* ---------- GET: list employees, scoped by role ---------- */
 export async function GET(request: Request) {
   const auth = await requireAuthD1(request);
@@ -22,12 +29,14 @@ export async function GET(request: Request) {
         e.*,
         c.name AS company_name,
         d.name AS designation_name,
+        m.full_name AS reporting_manager_name,
         e.employment_category AS category,
         (SELECT p.updated_at FROM employee_photos p WHERE p.employee_id = e.id) AS photo_version,
         (SELECT COUNT(*) FROM employee_documents x WHERE x.employee_id = e.id) AS doc_count
       FROM employees e
       LEFT JOIN companies c ON c.id = e.company_id
       LEFT JOIN designations d ON d.id = e.designation_id
+      LEFT JOIN employees m ON m.id = e.reporting_manager_id
     `;
     const params: (number | string)[] = [];
     const where: string[] = [];
@@ -78,6 +87,10 @@ export async function GET(request: Request) {
       fatherName: r.father_name ?? '',
       dob: r.date_of_birth ?? '',
       maritalStatus: r.marital_status ?? '',
+      gender: r.gender ?? '',
+      nationality: r.nationality ?? '',
+      bloodGroup: r.blood_group ?? '',
+      permanentAddress: r.permanent_address ?? '',
       workingEmail: r.working_email ?? '',
       phone: r.phone ?? '',
       whatsapp: r.whatsapp ?? '',
@@ -86,8 +99,15 @@ export async function GET(request: Request) {
       company: r.company_name ?? '',
       designation: r.designation_name ?? '',
       department: r.department ?? '',
+      branch: r.branch ?? '',
+      reportingManagerId: r.reporting_manager_id == null ? null : Number(r.reporting_manager_id),
+      reportingManagerName: r.reporting_manager_name ?? '',
       category: r.employment_category ?? 'Permanent',
       joined: r.joined_at ?? '',
+      probationEndDate: r.probation_end_date ?? '',
+      confirmationDate: r.confirmation_date ?? '',
+      shiftStart: r.shift_start ?? '',
+      shiftEnd: r.shift_end ?? '',
       highestDegree: r.highest_degree ?? '',
       educationVerified: r.education_verified === 1 ? 'Verified' : r.education_verified === 2 ? 'Rejected' : 'Pending',
       nadraVerified: !!r.nadra_verified,
@@ -155,7 +175,13 @@ export async function POST(request: Request) {
         workingEmail: str('workingEmail'), portalPassword: str('portalPassword'),
         phone: str('phone'), whatsapp: str('whatsapp'), whatsappVerified: str('whatsappVerified'),
         teamsId: str('teamsId'), company: str('company'), designation: str('designation'),
-        department: str('department'), category: str('category'), joined: str('joined'),
+        department: str('department'), branch: str('branch'),
+        reportingManagerId: str('reportingManagerId') ? Number(str('reportingManagerId')) : null,
+        category: str('category'), joined: str('joined'),
+        probationEndDate: str('probationEndDate'), confirmationDate: str('confirmationDate'),
+        shiftStart: str('shiftStart'), shiftEnd: str('shiftEnd'),
+        gender: str('gender'), nationality: str('nationality'), bloodGroup: str('bloodGroup'),
+        permanentAddress: str('permanentAddress'), status: str('status'),
         highestDegree: str('highestDegree'), educationVerified: str('educationVerified'),
         emergencyContact,
         photo: str('photo'),
@@ -216,22 +242,29 @@ export async function POST(request: Request) {
     const emergencyPhoneDigits = (data.emergencyContact?.phone ?? '').replace(/\D/g, '');
     const emergencyWhatsappDigits = (data.emergencyContact?.whatsapp ?? '').replace(/\D/g, '');
 
+    const initialStatus = normalizeStatus(data.status, 'active');
+    const managerId = Number(data.reportingManagerId);
+    const reportingManagerId = Number.isInteger(managerId) && managerId > 0 ? managerId : null;
+
     const inserted = await runtime.DB.prepare(`
       INSERT INTO employees (
-        employee_code, company_id, designation_id, department,
-        full_name, father_name, cnic, date_of_birth, marital_status, address,
+        employee_code, company_id, designation_id, department, branch, reporting_manager_id,
+        full_name, father_name, cnic, date_of_birth, marital_status, gender, nationality, blood_group,
+        address, permanent_address,
         personal_email, business_email, working_email,
         phone, whatsapp, whatsapp_verified, teams_id,
         highest_degree, education_verified, nadra_verified,
         emergency_name, emergency_relation, emergency_phone, emergency_whatsapp,
         cnic_doc, education_doc, experience_doc,
-        employment_category, joined_at, status, created_at
+        employment_category, joined_at, probation_end_date, confirmation_date, shift_start, shift_end,
+        status, created_at
       ) VALUES (
-        ?,?,?,?, ?,?,?,?,?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?
+        ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?,?,?, ?,?
       )
     `).bind(
-      employeeCode, companyId, designationId, data.department || null,
-      data.name, data.fatherName, data.cnic, data.dob, data.maritalStatus || null, data.address,
+      employeeCode, companyId, designationId, data.department || null, data.branch || null, reportingManagerId,
+      data.name, data.fatherName, data.cnic, data.dob, data.maritalStatus || null, data.gender || null, data.nationality || null, data.bloodGroup || null,
+      data.address, data.permanentAddress || null,
       data.workingEmail, data.workingEmail, data.workingEmail,
       phoneDigits, whatsappDigits || null,
       data.whatsappVerified === 'Verified' ? 1 : 0, data.teamsId || null,
@@ -241,7 +274,9 @@ export async function POST(request: Request) {
       data.emergencyContact?.relation || '',
       emergencyPhoneDigits, emergencyWhatsappDigits || null,
       cnicDocKey || null, educationDocKey || null, experienceDocKey || null,
-      data.category || 'Permanent', today, 'active', now
+      data.category || 'Permanent', today, data.probationEndDate || null, data.confirmationDate || null,
+      data.shiftStart || null, data.shiftEnd || null,
+      initialStatus, now
     ).run();
 
     // Optional profile photo (never blocks registration).
@@ -333,9 +368,11 @@ export async function PUT(request: Request) {
       if (!d || Number(d.company_id) !== Number(companyId)) designationId = null;
     }
 
-    // Marking inactive needs a reason and a performance note (saved in the status history).
-    const wasActive = String(existing.status ?? 'active').toLowerCase() !== 'inactive';
-    const goingInactive = wasActive && String(body.status ?? existing.status ?? 'active').toLowerCase() === 'inactive';
+    // Marking inactive/resigned/terminated/suspended needs a reason and a performance note (saved in the status history).
+    const prevStatus = normalizeStatus(existing.status, 'active');
+    const newStatus = normalizeStatus(body.status, prevStatus);
+    const wasActive = !NON_ACTIVE_STATUSES.has(prevStatus);
+    const goingInactive = wasActive && NON_ACTIVE_STATUSES.has(newStatus);
     const inactivation = goingInactive ? readInactivation(body.inactivation) : null;
     if (inactivation && !inactivation.ok) return NextResponse.json({ error: inactivation.error }, { status: 400 });
     // Held assets must be returned/lost, or admin explicitly keeps them pending.
@@ -366,6 +403,9 @@ export async function PUT(request: Request) {
       body.educationVerified === 'Pending'  ? 0 :
       (existing.education_verified ?? 0);
 
+    const managerRaw = body.reportingManagerId !== undefined ? Number(body.reportingManagerId) : existing.reporting_manager_id;
+    const nextManagerId = Number.isInteger(Number(managerRaw)) && Number(managerRaw) > 0 && Number(managerRaw) !== id ? Number(managerRaw) : null;
+
     await runtime.DB.prepare(`
       UPDATE employees SET
         full_name = ?,
@@ -373,7 +413,11 @@ export async function PUT(request: Request) {
         cnic = ?,
         date_of_birth = ?,
         marital_status = ?,
+        gender = ?,
+        nationality = ?,
+        blood_group = ?,
         address = ?,
+        permanent_address = ?,
         working_email = ?,
         business_email = ?,
         personal_email = ?,
@@ -391,8 +435,14 @@ export async function PUT(request: Request) {
         company_id = ?,
         designation_id = ?,
         department = ?,
+        branch = ?,
+        reporting_manager_id = ?,
         employment_category = ?,
         joined_at = ?,
+        probation_end_date = ?,
+        confirmation_date = ?,
+        shift_start = ?,
+        shift_end = ?,
         status = ?
       WHERE id = ?
     `).bind(
@@ -401,7 +451,11 @@ export async function PUT(request: Request) {
       body.cnic ?? existing.cnic,
       body.dob ?? existing.date_of_birth,
       body.maritalStatus ?? existing.marital_status,
+      body.gender !== undefined ? (body.gender || null) : (existing.gender ?? null),
+      body.nationality !== undefined ? (body.nationality || null) : (existing.nationality ?? null),
+      body.bloodGroup !== undefined ? (body.bloodGroup || null) : (existing.blood_group ?? null),
       body.address ?? existing.address,
+      body.permanentAddress !== undefined ? (body.permanentAddress || null) : (existing.permanent_address ?? null),
       body.workingEmail ?? existing.working_email,
       body.workingEmail ?? existing.business_email,
       body.workingEmail ?? existing.personal_email,
@@ -419,21 +473,27 @@ export async function PUT(request: Request) {
       companyId,
       designationId,
       body.department ?? existing.department,
+      body.branch !== undefined ? (body.branch || null) : (existing.branch ?? null),
+      nextManagerId,
       body.category ?? existing.employment_category,
       body.joined ?? existing.joined_at,
-      String(body.status ?? existing.status ?? 'active').toLowerCase() === 'inactive' ? 'inactive' : 'active',
+      body.probationEndDate !== undefined ? (body.probationEndDate || null) : (existing.probation_end_date ?? null),
+      body.confirmationDate !== undefined ? (body.confirmationDate || null) : (existing.confirmation_date ?? null),
+      body.shiftStart !== undefined ? (body.shiftStart || null) : (existing.shift_start ?? null),
+      body.shiftEnd !== undefined ? (body.shiftEnd || null) : (existing.shift_end ?? null),
+      newStatus,
       id
     ).run();
 
     // Employee Portal login follows the employee's status (admin logins are not touched).
-    const newStatus = String(body.status ?? existing.status ?? 'active').toLowerCase() === 'inactive' ? 'inactive' : 'active';
-    if (newStatus !== String(existing.status ?? 'active').toLowerCase()) {
-      await recordStatusChange(runtime.DB, [id], newStatus, inactivation && inactivation.ok ? inactivation.value : null,
+    if (newStatus !== prevStatus) {
+      await recordStatusChange(runtime.DB, [id], NON_ACTIVE_STATUSES.has(newStatus) ? 'inactive' : 'active', inactivation && inactivation.ok ? inactivation.value : null,
         { userId: auth.user.id ?? null, email: auth.user.email ?? null });
       const now = Date.now();
+      const portalActive = !NON_ACTIVE_STATUSES.has(newStatus);
       await runtime.DB.prepare(`UPDATE users SET is_active = ?, updated_at = ? WHERE role = 'employee' AND employee_id = ?`)
-        .bind(newStatus === 'active' ? 1 : 0, now, id).run();
-      if (newStatus === 'inactive') {
+        .bind(portalActive ? 1 : 0, now, id).run();
+      if (!portalActive) {
         await runtime.DB.prepare(
           `UPDATE user_sessions SET revoked_at = ? WHERE revoked_at IS NULL
              AND user_id IN (SELECT id FROM users WHERE role = 'employee' AND employee_id = ?)`,

@@ -14,7 +14,7 @@ export async function GET(request: Request) {
       weekendDays: await weekendDays(rt.DB, s.companyId),
       sender: describeSender(rt, await getSender(rt.DB, s.companyId)),
     })));
-    const tick = await rt.DB.prepare("SELECT value FROM app_settings WHERE key = 'eod_scheduler_last_tick'").first<{ value: string }>();
+    const tick = await rt.DB.prepare("SELECT value FROM app_settings WHERE `key` = 'eod_scheduler_last_tick'").first<{ value: string }>();
     return NextResponse.json({
       companies: withWeekends,
       emailProvider: emailProvider(rt),

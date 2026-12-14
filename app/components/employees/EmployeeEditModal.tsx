@@ -126,7 +126,7 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
   const [photo, setPhoto] = useState<string>(employee?.photoUrl || '');
   // Pop-ups opened from this window.
   const [tab, setTab] = useState<TabKey>('personal');
-  const [askInactive, setAskInactive] = useState(false);
+  const [askInactive, setAskInactive] = useState<string | false>(false);
   const [confirm, confirmNode] = useConfirm();
 
   // Employee Portal login (status + send / resend login email).
@@ -207,7 +207,11 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
       cnic: employee.cnic ?? '',
       dob: employee.dob ?? '',
       maritalStatus: employee.maritalStatus ?? 'Single',
+      gender: (employee as any).gender ?? '',
+      nationality: (employee as any).nationality ?? '',
+      bloodGroup: (employee as any).bloodGroup ?? (employee as any).blood_group ?? '',
       address: employee.address ?? '',
+      permanentAddress: (employee as any).permanentAddress ?? (employee as any).permanent_address ?? '',
       workingEmail: employee.workingEmail ?? '',
       phone: employee.phone ?? '',
       whatsapp: employee.whatsapp ?? '+92 ',
@@ -216,13 +220,18 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
       company: employee.company ?? '',
       designation: employee.designation ?? '',
       department: employee.department ?? '',
+      branch: (employee as any).branch ?? '',
+      reportingManagerId: (employee as any).reportingManagerId ?? (employee as any).reporting_manager_id ?? null,
       category: employee.category ?? 'Permanent',
       joined: employee.joined ?? '',
+      probationEndDate: (employee as any).probationEndDate ?? (employee as any).probation_end_date ?? '',
+      confirmationDate: (employee as any).confirmationDate ?? (employee as any).confirmation_date ?? '',
+      shiftStart: (employee as any).shiftStart ?? (employee as any).shift_start ?? '',
+      shiftEnd: (employee as any).shiftEnd ?? (employee as any).shift_end ?? '',
       highestDegree: employee.highestDegree ?? '',
       educationVerified: employee.educationVerified ?? 'Pending',
       nadraVerified: employee.nadraVerified ?? false,
-      // DB stores 'active' / 'inactive'; the dropdown uses 'Active' / 'Inactive'.
-      status: String(employee.status ?? 'active').toLowerCase() === 'inactive' ? 'Inactive' : 'Active',
+      status: String(employee.status ?? 'active').toLowerCase(),
       emergencyContact: {
         name: employee.emergencyContact?.name ?? '',
         relation: employee.emergencyContact?.relation ?? '',
@@ -362,7 +371,9 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
           {tab === 'personal' && (
             <>
               <TabHeading title="Personal details" desc="Identity and basic information." />
-            <PhotoPicker value={photo} initials={employee.initials} onChange={setPhoto} />
+            <div className="form-photo-card">
+              <PhotoPicker value={photo} initials={employee.initials} onChange={setPhoto} />
+            </div>
 
             <Field label="Employee ID *">
               <input
@@ -431,6 +442,42 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
               </select>
             </Field>
 
+            <Field label="Gender">
+              <select
+                value={form.gender || ''}
+                onChange={e => set('gender', e.target.value)}
+                style={inputStyle}
+              >
+                <option value="">Select gender…</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+                <option value="Prefer not to say">Prefer not to say</option>
+              </select>
+            </Field>
+
+            <Field label="Nationality">
+              <input
+                placeholder="e.g. Pakistani"
+                value={form.nationality || ''}
+                onChange={e => set('nationality', e.target.value)}
+                style={inputStyle}
+              />
+            </Field>
+
+            <Field label="Blood Group">
+              <select
+                value={form.bloodGroup || ''}
+                onChange={e => set('bloodGroup', e.target.value)}
+                style={inputStyle}
+              >
+                <option value="">Select blood group…</option>
+                {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(bg => (
+                  <option key={bg} value={bg}>{bg}</option>
+                ))}
+              </select>
+            </Field>
+
             </>
           )}
 
@@ -485,10 +532,21 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
             </Field>
 
             <div style={{ gridColumn: '1 / -1' }}>
-              <Field label="Home Residential Address *">
+              <Field label="Current Residential Address *">
                 <input
                   value={form.address}
                   onChange={e => set('address', e.target.value)}
+                  style={inputStyle}
+                />
+              </Field>
+            </div>
+
+            <div style={{ gridColumn: '1 / -1' }}>
+              <Field label="Permanent Address">
+                <input
+                  placeholder="Permanent residential address (if different)"
+                  value={form.permanentAddress || ''}
+                  onChange={e => set('permanentAddress', e.target.value)}
                   style={inputStyle}
                 />
               </Field>
@@ -607,14 +665,37 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
             <Field label="Employment Category *">
               <select
                 value={form.category}
-                onChange={e => set('category', e.target.value)}
+                onChange={e => {
+                  const nextCat = e.target.value;
+                  setForm((f: any) => ({
+                    ...f,
+                    category: nextCat,
+                    ...(nextCat !== 'Probation'
+                      ? {
+                          probationEndDate: '',
+                          confirmationDate: '',
+                          status: f.status === 'probation' ? 'active' : f.status,
+                        }
+                      : {}),
+                  }));
+                }}
                 style={inputStyle}
               >
                 <option value="Permanent">Permanent</option>
                 <option value="Probation">Probation</option>
                 <option value="Contractual">Contractual</option>
                 <option value="Internee">Internee</option>
+                <option value="Part-time">Part-time</option>
               </select>
+            </Field>
+
+            <Field label="Branch / Office">
+              <input
+                placeholder="e.g. Head Office"
+                value={form.branch || ''}
+                onChange={e => set('branch', e.target.value)}
+                style={inputStyle}
+              />
             </Field>
 
             <Field label="Joining Date *">
@@ -626,25 +707,71 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
               />
             </Field>
 
+            {form.category === 'Probation' && (
+              <>
+                <Field label="Probation End Date">
+                  <input
+                    type="date"
+                    value={form.probationEndDate || ''}
+                    onChange={e => set('probationEndDate', e.target.value)}
+                    style={inputStyle}
+                  />
+                </Field>
+
+                <Field label="Confirmation Date">
+                  <input
+                    type="date"
+                    value={form.confirmationDate || ''}
+                    onChange={e => set('confirmationDate', e.target.value)}
+                    style={inputStyle}
+                  />
+                </Field>
+              </>
+            )}
+
+            <Field label="Assigned Shift (Optional Override)">
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input
+                  type="time"
+                  aria-label="Shift start"
+                  value={form.shiftStart || ''}
+                  onChange={e => set('shiftStart', e.target.value)}
+                  style={inputStyle}
+                />
+                <span style={{ color: '#64748b', fontSize: 12 }}>to</span>
+                <input
+                  type="time"
+                  aria-label="Shift end"
+                  value={form.shiftEnd || ''}
+                  onChange={e => set('shiftEnd', e.target.value)}
+                  style={inputStyle}
+                />
+              </div>
+            </Field>
+
             <Field label="Status">
               <select
                 value={form.status}
                 onChange={e => {
                   const v = e.target.value;
-                  const wasActive = String(employee.status ?? 'active').toLowerCase() !== 'inactive';
-                  // Going inactive asks for the reason and performance first.
-                  if (v === 'Inactive' && wasActive) { setAskInactive(true); return; }
+                  const wasActive = !['inactive', 'resigned', 'terminated', 'suspended'].includes(String(employee.status ?? 'active').toLowerCase());
+                  const goingOff = ['inactive', 'resigned', 'terminated', 'suspended'].includes(v);
+                  if (goingOff && wasActive) { setAskInactive(v); return; }
                   setForm((f: any) => ({ ...f, status: v, inactivation: undefined }));
                 }}
                 style={inputStyle}
               >
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
+                <option value="active">Active</option>
+                {form.category === 'Probation' && <option value="probation">Probation</option>}
+                <option value="inactive">Inactive</option>
+                <option value="resigned">Resigned</option>
+                <option value="terminated">Terminated</option>
+                <option value="suspended">Suspended</option>
               </select>
               {form.inactivation && (
                 <small style={{ color: '#b91c1c', fontSize: 11 }}>
                   {form.inactivation.reason} · rated {form.inactivation.rating}/5 ·{' '}
-                  <button type="button" onClick={() => setAskInactive(true)} style={{ border: 0, background: 'none', color: '#382665', cursor: 'pointer', fontSize: 11, padding: 0 }}>edit</button>
+                  <button type="button" onClick={() => setAskInactive(form.status || 'inactive')} style={{ border: 0, background: 'none', color: '#382665', cursor: 'pointer', fontSize: 11, padding: 0 }}>edit</button>
                 </small>
               )}
             </Field>
@@ -779,7 +906,7 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
           names={[employee.name]}
           onCancel={() => setAskInactive(false)}
           onConfirm={info => {
-            setForm((f: any) => ({ ...f, status: 'Inactive', inactivation: info }));
+            setForm((f: any) => ({ ...f, status: typeof askInactive === 'string' ? askInactive : 'inactive', inactivation: info }));
             setAskInactive(false);
           }}
         />
@@ -792,10 +919,12 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
 /* ---------- Small presentational helpers ---------- */
 
 const inputStyle: React.CSSProperties = {
-  padding: '8px 10px',
-  borderRadius: 7,
-  border: '1px solid #d1d5db',
-  fontSize: 13,
+  height: 39,
+  padding: '0 12px',
+  borderRadius: 8,
+  border: '1px solid #cbd5e1',
+  fontSize: 12.5,
+  color: '#0f172a',
   outline: 'none',
   width: '100%',
   background: '#ffffff',
@@ -804,17 +933,22 @@ const inputStyle: React.CSSProperties = {
 
 function TabHeading({ title, desc }: { title: string; desc: string }) {
   return (
-    <div style={{ gridColumn: '1 / -1', paddingBottom: 8, borderBottom: '1px solid #f1f5f9', marginBottom: 2 }}>
-      <div style={{ fontSize: 15, fontWeight: 700, color: '#0f172a' }}>{title}</div>
-      <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{desc}</div>
+    <div className="form-step-banner" style={{ gridColumn: '1 / -1', marginBottom: 4 }}>
+      <div className="form-step-icon">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+      </div>
+      <div>
+        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{title}</div>
+        <div style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>{desc}</div>
+      </div>
     </div>
   );
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <span style={{ fontSize: 11, fontWeight: 600, color: '#6b7280' }}>{label}</span>
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <span style={{ fontSize: 11.5, fontWeight: 600, color: '#334155' }}>{label}</span>
       {children}
     </label>
   );

@@ -197,7 +197,11 @@ export function ModalDialog({
         fd.append('cnic', empForm.cnic);
         fd.append('dob', empForm.dob);
         fd.append('maritalStatus', empForm.maritalStatus);
+        if (empForm.gender) fd.append('gender', empForm.gender);
+        if (empForm.nationality) fd.append('nationality', empForm.nationality);
+        if (empForm.bloodGroup) fd.append('bloodGroup', empForm.bloodGroup);
         fd.append('address', empForm.address);
+        if (empForm.permanentAddress) fd.append('permanentAddress', empForm.permanentAddress);
         fd.append('workingEmail', empForm.workingEmail);
         fd.append('phone', empForm.phone);
         fd.append('whatsapp', empForm.whatsapp);
@@ -206,8 +210,15 @@ export function ModalDialog({
         fd.append('company', empForm.company);
         fd.append('designation', empForm.designation);
         fd.append('department', empForm.department);
+        if (empForm.branch) fd.append('branch', empForm.branch);
+        if (empForm.reportingManagerId) fd.append('reportingManagerId', String(empForm.reportingManagerId));
         fd.append('category', empForm.category);
         fd.append('joined', empForm.joined);
+        if (empForm.probationEndDate) fd.append('probationEndDate', empForm.probationEndDate);
+        if (empForm.confirmationDate) fd.append('confirmationDate', empForm.confirmationDate);
+        if (empForm.shiftStart) fd.append('shiftStart', empForm.shiftStart);
+        if (empForm.shiftEnd) fd.append('shiftEnd', empForm.shiftEnd);
+        if (empForm.status) fd.append('status', empForm.status);
         fd.append('highestDegree', empForm.highestDegree);
         fd.append('educationVerified', empForm.educationVerified);
         fd.append('emergencyContact', JSON.stringify(empForm.emergencyContact));
@@ -264,7 +275,11 @@ export function ModalDialog({
           cnic: empForm.cnic,
           dob: empForm.dob,
           maritalStatus: empForm.maritalStatus,
+          gender: empForm.gender || '',
+          nationality: empForm.nationality || '',
+          bloodGroup: empForm.bloodGroup || '',
           address: empForm.address,
+          permanentAddress: empForm.permanentAddress || '',
           workingEmail: empForm.workingEmail,
           phone: empForm.phone,
           whatsapp: empForm.whatsapp,
@@ -273,15 +288,21 @@ export function ModalDialog({
           company: empForm.company,
           designation: empForm.designation,
           department: empForm.department,
+          branch: empForm.branch || '',
+          reportingManagerId: empForm.reportingManagerId || null,
           category: empForm.category,
           joined: empForm.joined,
+          probationEndDate: empForm.probationEndDate || '',
+          confirmationDate: empForm.confirmationDate || '',
+          shiftStart: empForm.shiftStart || '',
+          shiftEnd: empForm.shiftEnd || '',
           highestDegree: empForm.highestDegree,
           educationVerified: empForm.educationVerified,
           nadraVerified: true,
           documents: {},
           doc_count: docCount,
           emergencyContact: empForm.emergencyContact,
-          status: 'Active',
+          status: empForm.status || 'active',
           initials: inits,
           tone: 'blue',
           photoUrl: empForm.photo || '',

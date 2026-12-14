@@ -131,8 +131,11 @@ function dayOfWeek(date: string) {
 
 function parseRecipients(value: unknown): string[] {
   try {
-    const list = typeof value === 'string' ? JSON.parse(value) : value;
-    return Array.isArray(list) ? list.map(String).filter(e => EMAIL_RE.test(e)) : [];
+    if (Array.isArray(value)) return value.map(v => String(v).trim()).filter(e => EMAIL_RE.test(e));
+    const s = String(value ?? '').trim();
+    if (!s) return [];
+    const list = s.startsWith('[') ? JSON.parse(s) : s.split(',');
+    return Array.isArray(list) ? list.map(v => String(v).trim()).filter(e => EMAIL_RE.test(e)) : [];
   } catch {
     return [];
   }
@@ -156,7 +159,7 @@ function toSettings(row: Record<string, unknown>): EodSettings {
 export async function listSettings(db: DbClient, scope: number | null): Promise<EodSettings[]> {
   const rows = await db.prepare(
     `SELECT c.id, c.name AS company_name, s.company_id, s.enabled, s.send_time, s.send_time_2, s.timezone,
-            COALESCE((SELECT CONCAT('[', GROUP_CONCAT(JSON_QUOTE(r.email) ORDER BY r.id SEPARATOR ','), ']') FROM eod_report_recipients r WHERE r.company_id = c.id), '[]') AS recipients,
+            (SELECT json_group_array(email) FROM (SELECT r.email FROM eod_report_recipients r WHERE r.company_id = c.id ORDER BY r.id)) AS recipients,
             s.send_on_non_working_days, s.updated_by, s.updated_at
        FROM companies c LEFT JOIN eod_report_settings s ON s.company_id = c.id
       WHERE c.is_active = 1${scope != null ? ' AND c.id = ?' : ''}
@@ -168,7 +171,7 @@ export async function listSettings(db: DbClient, scope: number | null): Promise<
 export async function getSettings(db: DbClient, companyId: number): Promise<EodSettings | null> {
   const row = await db.prepare(
     `SELECT c.id, c.name AS company_name, s.enabled, s.send_time, s.send_time_2, s.timezone,
-            COALESCE((SELECT CONCAT('[', GROUP_CONCAT(JSON_QUOTE(r.email) ORDER BY r.id SEPARATOR ','), ']') FROM eod_report_recipients r WHERE r.company_id = c.id), '[]') AS recipients,
+            (SELECT json_group_array(email) FROM (SELECT r.email FROM eod_report_recipients r WHERE r.company_id = c.id ORDER BY r.id)) AS recipients,
             s.send_on_non_working_days, s.updated_by, s.updated_at
        FROM companies c LEFT JOIN eod_report_settings s ON s.company_id = c.id WHERE c.id = ?`,
   ).bind(companyId).first<Record<string, unknown>>();
@@ -487,7 +490,7 @@ const RETRY_AFTER_MS = 15 * 60 * 1000;
  */
 export async function schedulerTick(rt: EodRuntime, now = Date.now()) {
   await rt.DB.prepare(
-    `INSERT INTO app_settings (key, value) VALUES ('eod_scheduler_last_tick', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)`,
+    `INSERT INTO app_settings (\`key\`, value) VALUES ('eod_scheduler_last_tick', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)`,
   ).bind(String(now)).run();
 
   const outcomes: { companyId: number; action: string }[] = [];

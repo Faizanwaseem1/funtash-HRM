@@ -126,7 +126,7 @@ export function publicDevice(row: Record<string, unknown>) {
 export type PublicDevice = ReturnType<typeof publicDevice>;
 
 export async function agentLastSeen(): Promise<number | null> {
-  const row = await runtime.DB.prepare('SELECT value FROM app_settings WHERE key = ?').bind(AGENT_SEEN_KEY).first<{ value: string }>();
+  const row = await runtime.DB.prepare('SELECT value FROM app_settings WHERE `key` = ?').bind(AGENT_SEEN_KEY).first<{ value: string }>();
   const n = Number(row?.value);
   return Number.isFinite(n) && n > 0 ? n : null;
 }

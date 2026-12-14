@@ -111,9 +111,25 @@ export function EmployeeProfileModal({
                   <span className="dossier-label">Marital Status</span>
                   <span className="dossier-val">{employee.maritalStatus}</span>
                 </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Gender</span>
+                  <span className="dossier-val">{(employee as any).gender || '—'}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Nationality</span>
+                  <span className="dossier-val">{(employee as any).nationality || '—'}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Blood Group</span>
+                  <span className="dossier-val">{(employee as any).bloodGroup || (employee as any).blood_group || '—'}</span>
+                </div>
                 <div className="dossier-field full-width">
-                  <span className="dossier-label">Residential Address</span>
+                  <span className="dossier-label">Current Address</span>
                   <span className="dossier-val">{employee.address}</span>
+                </div>
+                <div className="dossier-field full-width">
+                  <span className="dossier-label">Permanent Address</span>
+                  <span className="dossier-val">{(employee as any).permanentAddress || (employee as any).permanent_address || '—'}</span>
                 </div>
               </div>
             </div>
@@ -159,6 +175,10 @@ export function EmployeeProfileModal({
                   <span className="dossier-val">{employee.department}</span>
                 </div>
                 <div className="dossier-field">
+                  <span className="dossier-label">Branch</span>
+                  <span className="dossier-val">{(employee as any).branch || '—'}</span>
+                </div>
+                <div className="dossier-field">
                   <span className="dossier-label">Designation</span>
                   <span className="dossier-val">{(employee as any).designation_name || employee.designation || "—"}</span>
                 </div>
@@ -169,6 +189,26 @@ export function EmployeeProfileModal({
                 <div className="dossier-field">
                   <span className="dossier-label">Joining Date</span>
                   <span className="dossier-val">{employee.joined}</span>
+                </div>
+                {employee.category === 'Probation' && (
+                  <>
+                    <div className="dossier-field">
+                      <span className="dossier-label">Probation End Date</span>
+                      <span className="dossier-val">{(employee as any).probationEndDate || (employee as any).probation_end_date || '—'}</span>
+                    </div>
+                    <div className="dossier-field">
+                      <span className="dossier-label">Confirmation Date</span>
+                      <span className="dossier-val">{(employee as any).confirmationDate || (employee as any).confirmation_date || '—'}</span>
+                    </div>
+                  </>
+                )}
+                <div className="dossier-field">
+                  <span className="dossier-label">Assigned Shift</span>
+                  <span className="dossier-val">
+                    {((employee as any).shiftStart || (employee as any).shift_start) && ((employee as any).shiftEnd || (employee as any).shift_end)
+                      ? `${(employee as any).shiftStart || (employee as any).shift_start} – ${(employee as any).shiftEnd || (employee as any).shift_end}`
+                      : 'Company Default'}
+                  </span>
                 </div>
                 <div className="dossier-field">
                   <span className="dossier-label">Highest Degree</span>
