@@ -17,7 +17,7 @@ const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 
 /** Pages a role can be given. Video Meetings and Users & Access are never grantable. */
 export const PAGES = [
-  'Overview', 'Employees', 'Attendance', 'Payroll', 'Leave', 'Announcements',
+  'Overview', 'Employees', 'Attendance', 'Payroll', 'Leave', 'Performance', 'Announcements',
   'Companies', 'Designations', 'Holidays', 'Biometric Devices', 'Inventory',
 ] as const;
 export type Page = (typeof PAGES)[number];
@@ -63,6 +63,7 @@ const RULE_LIST: Rule[] = [
   { prefix: '/api/payroll', read: P('Payroll'), write: P('Payroll') },
 
   { prefix: '/api/leaves', read: P('Leave', 'Overview'), write: P('Leave') },
+  { prefix: '/api/performance', read: P('Performance', 'Employees', 'Overview'), write: P('Performance', 'Employees') },
   { prefix: '/api/leave-types', read: P('Overview', 'Leave', 'Employees'), write: P('Leave') },
   { prefix: '/api/leave-balances', read: P('Leave'), write: P('Leave') },
   { prefix: '/api/leave-approvers', read: P('Leave'), write: P('Leave') },

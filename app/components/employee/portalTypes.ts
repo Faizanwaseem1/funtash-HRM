@@ -78,6 +78,7 @@ export const employeeNav = [
   { key: 'Attendance', label: 'Attendance', icon: '◷' },
   { key: 'Leaves', label: 'Leave & Quota', icon: '◇' },
   { key: 'Payroll', label: 'Salary & Slips', icon: '▣' },
+  { key: 'Performance', label: 'Performance', icon: '★' },
   { key: 'Documents', label: 'My Documents', icon: '🗂' },
   { key: 'Loans', label: 'My Loans', icon: '💳' },
   { key: 'Assets', label: 'My Assets', icon: '⧉' },

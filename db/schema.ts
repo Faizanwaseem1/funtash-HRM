@@ -913,3 +913,69 @@ export const storedFileChunks = mysqlTable('stored_file_chunks', {
   idx: int('idx').notNull(),
   data: longblob('data').notNull(),
 }, (t) => [uniqueIndex('idx_stored_file_chunks_pk').on(t.key, t.idx)]);
+
+export const performanceKpis = mysqlTable('performance_kpis', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  title: varchar('title', { length: 191 }).notNull(),
+  description: text('description'),
+  category: varchar('category', { length: 64 }).notNull().default('Delivery'),
+  periodLabel: varchar('period_label', { length: 64 }).notNull(),
+  targetValue: varchar('target_value', { length: 128 }),
+  actualValue: varchar('actual_value', { length: 128 }),
+  weight: int('weight').notNull().default(25),
+  progress: int('progress').notNull().default(0),
+  status: varchar('status', { length: 32 }).notNull().default('active'),
+  dueDate: varchar('due_date', { length: 32 }),
+  createdBy: varchar('created_by', { length: 191 }),
+  createdAt: epochMs('created_at').notNull(),
+  updatedAt: epochMs('updated_at').notNull(),
+}, (t) => [
+  index('idx_perf_kpis_company').on(t.companyId),
+  index('idx_perf_kpis_emp_period').on(t.employeeId, t.periodLabel),
+]);
+
+export const performanceReviews = mysqlTable('performance_reviews', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  reviewerEmployeeId: int('reviewer_employee_id'),
+  reviewerEmail: varchar('reviewer_email', { length: 191 }),
+  reviewType: varchar('review_type', { length: 32 }).notNull().default('quarterly'),
+  periodLabel: varchar('period_label', { length: 64 }).notNull(),
+  reviewDate: varchar('review_date', { length: 32 }).notNull(),
+  overallRating: int('overall_rating'),
+  kpiScore: int('kpi_score'),
+  attendanceScore: int('attendance_score'),
+  strengths: text('strengths'),
+  improvements: text('improvements'),
+  managerFeedback: text('manager_feedback'),
+  selfAssessment: text('self_assessment'),
+  goalsNextPeriod: text('goals_next_period'),
+  status: varchar('status', { length: 32 }).notNull().default('draft'),
+  acknowledgedAt: epochMs('acknowledged_at'),
+  createdBy: varchar('created_by', { length: 191 }),
+  createdAt: epochMs('created_at').notNull(),
+  updatedAt: epochMs('updated_at').notNull(),
+}, (t) => [
+  index('idx_perf_reviews_company_period').on(t.companyId, t.periodLabel),
+  index('idx_perf_reviews_emp_date').on(t.employeeId, t.reviewDate),
+]);
+
+export const performanceFeedback = mysqlTable('performance_feedback', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  reviewId: int('review_id'),
+  kind: varchar('kind', { length: 32 }).notNull().default('feedback'),
+  rating: int('rating'),
+  comment: text('comment').notNull(),
+  visibility: varchar('visibility', { length: 32 }).notNull().default('shared'),
+  authorName: varchar('author_name', { length: 191 }),
+  authorEmail: varchar('author_email', { length: 191 }),
+  createdAt: epochMs('created_at').notNull(),
+}, (t) => [
+  index('idx_perf_feedback_emp_created').on(t.employeeId, t.createdAt),
+  index('idx_perf_feedback_company').on(t.companyId),
+]);

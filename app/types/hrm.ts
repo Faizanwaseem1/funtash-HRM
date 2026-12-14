@@ -270,6 +270,7 @@ export const primaryNav = [
   ['Attendance', '◷'],
   ['Payroll', '▣'],
   ['Leave', '◇'],
+  ['Performance', '★'],
   ['Announcements', '◫'],
 ];
 
