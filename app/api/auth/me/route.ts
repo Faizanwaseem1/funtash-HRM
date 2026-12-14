@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
     companyName = cRows[0]?.name ?? null;
   }
 
+  const access = await loadAccess({ id: user.id, role: user.role, companyId });
   return NextResponse.json({
     user: {
       id: user.id,
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest) {
     },
     employee,
     companyName,
-    // Pages this login may open in the admin panel (Users & Access → Roles).
-    access: await loadAccess({ id: user.id, role: user.role }),
+    // Pages this login may open in the admin panel (Users & Access → Roles) intersected with active paid plan.
+    access,
   });
 }

@@ -19,6 +19,15 @@ export type UserSession = {
   /** Admin-panel role (Users & Access → Roles) and the pages it opens. Empty = Employee Portal only. */
   accessRoleName?: string | null;
   pages?: string[];
+  subscription?: {
+    planName?: string | null;
+    planCode?: string | null;
+    status?: string;
+    endsAt?: string | null;
+    maxEmployees?: number;
+    isBlocked?: boolean;
+    blockReason?: string | null;
+  } | null;
 };
 
 export type AuthPayload = {
@@ -39,7 +48,12 @@ export type AuthPayload = {
     department?: string | null;
   } | null;
   companyName: string | null;
-  access?: { roleId: number | null; roleName: string | null; pages: string[] };
+  access?: {
+    roleId: number | null;
+    roleName: string | null;
+    pages: string[];
+    subscription?: UserSession['subscription'];
+  };
 };
 
 export const roleLabel = (r?: string) =>
@@ -63,5 +77,6 @@ export function sessionFromAuth(data: AuthPayload): UserSession {
     mustChangePassword: Boolean(data.user.mustChangePassword),
     accessRoleName: data.access?.roleName ?? null,
     pages: data.access?.pages ?? (isAdmin ? undefined : []),
+    subscription: data.access?.subscription ?? null,
   };
 }

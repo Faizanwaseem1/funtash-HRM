@@ -1,0 +1,268 @@
+'use client';
+
+import { FormEvent, useEffect, useState } from 'react';
+import { PLAN_MODULES } from '@/app/lib/saas/constants';
+
+export type PlanItem = {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  monthlyPrice: number;
+  quarterlyPrice: number;
+  annualPrice: number;
+  currency: string;
+  maxEmployees: number;
+  features: string[];
+  isActive: boolean;
+  sortOrder: number;
+  activeCompanies: number;
+};
+
+export function PlansManager({ flash }: { flash: (s: string) => void }) {
+  const [plans, setPlans] = useState<PlanItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState<Partial<PlanItem> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const r = await fetch('/api/super-admin/plans', { cache: 'no-store' });
+      const d = (await r.json()) as { plans?: PlanItem[]; error?: string };
+      if (!r.ok) throw new Error(d.error || 'Could not load plans.');
+      setPlans(d.plans || []);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const openNew = () => {
+    setError('');
+    setEditing({
+      code: '',
+      name: '',
+      description: '',
+      monthlyPrice: 15000,
+      quarterlyPrice: 40000,
+      annualPrice: 150000,
+      currency: 'PKR',
+      maxEmployees: 50,
+      features: ['Overview', 'Employees', 'Attendance', 'Leave', 'Holidays', 'Companies'],
+      isActive: true,
+      sortOrder: plans.length + 1,
+    });
+  };
+
+  const toggleFeature = (key: string) => {
+    if (!editing) return;
+    const cur = editing.features || [];
+    setEditing({
+      ...editing,
+      features: cur.includes(key) ? cur.filter(x => x !== key) : [...cur, key],
+    });
+  };
+
+  const savePlan = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    setError('');
+    setSaving(true);
+    try {
+      const isEdit = Boolean(editing.id);
+      const r = await fetch('/api/super-admin/plans', {
+        method: isEdit ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editing),
+      });
+      const d = (await r.json()) as { error?: string };
+      if (!r.ok) throw new Error(d.error || 'Could not save plan.');
+      flash(isEdit ? 'Subscription plan updated.' : 'Subscription plan created.');
+      setEditing(null);
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removePlan = async (p: PlanItem) => {
+    if (!confirm(`Delete or deactivate plan "${p.name}"?`)) return;
+    const r = await fetch(`/api/super-admin/plans?id=${p.id}`, { method: 'DELETE' });
+    const d = (await r.json()) as { message?: string; error?: string };
+    if (!r.ok) return flash(d.error || 'Could not delete plan.');
+    flash(d.message || `Plan "${p.name}" deleted.`);
+    await load();
+  };
+
+  const groups = ['Core HR', 'Payroll & Growth', 'Setup & Hardware'] as const;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div className="page-head" style={{ marginBottom: 0 }}>
+        <div>
+          <h1>Subscription Plans</h1>
+          <p>Configure pricing tiers, billing periods, employee quotas, and module permissions</p>
+        </div>
+        <button type="button" className="primary-btn" onClick={openNew}>
+          + Create Plan
+        </button>
+      </div>
+
+      {error && !editing && <div className="panel" style={{ padding: 14, color: '#b91c1c' }}>{error}</div>}
+
+      {loading ? (
+        <div className="panel" style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>Loading plans…</div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
+          {plans.map(p => (
+            <div key={p.id} className="panel" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12, opacity: p.isActive ? 1 : 0.65 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 17, color: '#0f172a' }}>{p.name}</h2>
+                  <small style={{ color: '#64748b', fontSize: 11.5 }}>Code: {p.code}</small>
+                </div>
+                <span className={`status-pill ${p.isActive ? 'active' : 'inactive'}`}>
+                  {p.isActive ? 'Active' : 'Inactive'}
+                </span>
+              </div>
+
+              <p style={{ margin: 0, fontSize: 12.5, color: '#475569', minHeight: 34 }}>
+                {p.description || 'Custom subscription tier'}
+              </p>
+
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: 12, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: 10.5, color: '#64748b' }}>Monthly</div>
+                  <strong style={{ fontSize: 13 }}>{p.currency} {p.monthlyPrice.toLocaleString()}</strong>
+                </div>
+                <div>
+                  <div style={{ fontSize: 10.5, color: '#64748b' }}>Quarterly</div>
+                  <strong style={{ fontSize: 13 }}>{p.currency} {p.quarterlyPrice.toLocaleString()}</strong>
+                </div>
+                <div>
+                  <div style={{ fontSize: 10.5, color: '#64748b' }}>Annual</div>
+                  <strong style={{ fontSize: 13 }}>{p.currency} {p.annualPrice.toLocaleString()}</strong>
+                </div>
+              </div>
+
+              <div style={{ fontSize: 12, color: '#334155', display: 'flex', justifyContent: 'space-between' }}>
+                <span>Employee limit: <strong>{p.maxEmployees > 0 ? p.maxEmployees : 'Unlimited'}</strong></span>
+                <span>Subscribers: <strong>{p.activeCompanies}</strong></span>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                {p.features.map(f => (
+                  <span key={f} style={{ fontSize: 11, background: '#eff6ff', color: '#1d4ed8', padding: '2px 8px', borderRadius: 999, fontWeight: 600 }}>
+                    {f}
+                  </span>
+                ))}
+              </div>
+
+              <div style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="secondary-btn btn-sm" onClick={() => { setError(''); setEditing({ ...p }); }}>
+                  Edit Plan
+                </button>
+                <button type="button" className="danger-btn outline btn-sm" onClick={() => removePlan(p)}>
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {editing && (
+        <div className="modal-backdrop" onClick={() => setEditing(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 680 }}>
+            <div className="modal-header">
+              <div>
+                <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: '#2563eb', textTransform: 'uppercase' }}>Subscription Plan</p>
+                <h2>{editing.id ? `Edit ${editing.name}` : 'Create Subscription Plan'}</h2>
+              </div>
+              <button type="button" className="modal-close-btn" onClick={() => setEditing(null)}>✕</button>
+            </div>
+            <form onSubmit={savePlan}>
+              <div className="modal-body">
+                {error && <div style={{ marginBottom: 12, padding: '8px 12px', background: '#fef2f2', color: '#b91c1c', borderRadius: 8, fontSize: 12.5 }}>{error}</div>}
+                <div className="form-grid">
+                  <label className="field">
+                    <span>Plan Name *</span>
+                    <input type="text" required value={editing.name || ''} onChange={e => setEditing({ ...editing, name: e.target.value })} placeholder="e.g. Growth" />
+                  </label>
+                  <label className="field">
+                    <span>Plan Code *</span>
+                    <input type="text" required disabled={Boolean(editing.id)} value={editing.code || ''} onChange={e => setEditing({ ...editing, code: e.target.value })} placeholder="e.g. growth" />
+                  </label>
+                  <label className="field wide">
+                    <span>Description</span>
+                    <input type="text" value={editing.description || ''} onChange={e => setEditing({ ...editing, description: e.target.value })} placeholder="What this plan is built for" />
+                  </label>
+                  <label className="field">
+                    <span>Monthly Price</span>
+                    <input type="number" min={0} value={editing.monthlyPrice ?? 0} onChange={e => setEditing({ ...editing, monthlyPrice: Number(e.target.value) })} />
+                  </label>
+                  <label className="field">
+                    <span>Quarterly Price</span>
+                    <input type="number" min={0} value={editing.quarterlyPrice ?? 0} onChange={e => setEditing({ ...editing, quarterlyPrice: Number(e.target.value) })} />
+                  </label>
+                  <label className="field">
+                    <span>Annual Price</span>
+                    <input type="number" min={0} value={editing.annualPrice ?? 0} onChange={e => setEditing({ ...editing, annualPrice: Number(e.target.value) })} />
+                  </label>
+                  <label className="field">
+                    <span>Currency</span>
+                    <input type="text" value={editing.currency || 'PKR'} onChange={e => setEditing({ ...editing, currency: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span>Max Active Employees (0 = Unlimited)</span>
+                    <input type="number" min={0} value={editing.maxEmployees ?? 0} onChange={e => setEditing({ ...editing, maxEmployees: Number(e.target.value) })} />
+                  </label>
+                  <label className="field">
+                    <span>Status</span>
+                    <select value={editing.isActive === false ? '0' : '1'} onChange={e => setEditing({ ...editing, isActive: e.target.value === '1' })}>
+                      <option value="1">Active (available to assign)</option>
+                      <option value="0">Inactive (hidden)</option>
+                    </select>
+                  </label>
+
+                  <div className="field wide">
+                    <span>Included Modules & Permissions *</span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 4 }}>
+                      {groups.map(grp => (
+                        <div key={grp} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: 10 }}>
+                          <div style={{ fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 8 }}>{grp}</div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))', gap: 8 }}>
+                            {PLAN_MODULES.filter(m => m.group === grp).map(m => {
+                              const checked = (editing.features || []).includes(m.key);
+                              return (
+                                <label key={m.key} className="check-row" style={{ cursor: 'pointer', fontSize: 12.5 }}>
+                                  <input type="checkbox" checked={checked} onChange={() => toggleFeature(m.key)} />
+                                  <span style={{ fontSize: 12.5, fontWeight: checked ? 600 : 400, color: '#1e293b' }}>{m.label}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="secondary-btn" onClick={() => setEditing(null)}>Cancel</button>
+                <button type="submit" className="primary-btn" disabled={saving}>{saving ? 'Saving…' : 'Save Plan'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

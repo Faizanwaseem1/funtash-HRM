@@ -1,0 +1,138 @@
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
+import {
+  BILLING_PERIODS,
+  PAYMENT_METHODS,
+  PAYMENT_STATUSES,
+  PLAN_MODULES,
+  SUBSCRIPTION_STATUSES,
+  addBillingPeriod,
+  parsePlanFeatures,
+  type BillingPeriod,
+  type CompanyEntitlement,
+  type SubscriptionStatus,
+} from './constants';
+
+export {
+  BILLING_PERIODS,
+  PAYMENT_METHODS,
+  PAYMENT_STATUSES,
+  PLAN_MODULES,
+  SUBSCRIPTION_STATUSES,
+  addBillingPeriod,
+  parsePlanFeatures,
+  type BillingPeriod,
+  type CompanyEntitlement,
+  type SubscriptionStatus,
+};
+
+const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
+
+export async function loadCompanyEntitlement(companyId: number | null | undefined): Promise<CompanyEntitlement | null> {
+  if (companyId == null || !Number.isFinite(Number(companyId))) return null;
+  const cid = Number(companyId);
+
+  const row = await db()
+    .prepare(
+      `SELECT s.id AS sub_id, s.plan_id, s.status, s.billing_period, s.price, s.currency,
+              s.starts_at, s.ends_at,
+              p.code AS plan_code, p.name AS plan_name, p.max_employees, p.features_json, p.is_active AS plan_active
+         FROM company_subscriptions s
+         JOIN subscription_plans p ON p.id = s.plan_id
+        WHERE s.company_id = ?
+        ORDER BY s.id DESC
+        LIMIT 1`,
+    )
+    .bind(cid)
+    .first<{
+      sub_id: number;
+      plan_id: number;
+      status: string;
+      billing_period: string;
+      price: number;
+      currency: string;
+      starts_at: string;
+      ends_at: string;
+      plan_code: string;
+      plan_name: string;
+      max_employees: number;
+      features_json: string;
+      plan_active: number;
+    }>()
+    .catch(() => null);
+
+  if (!row) {
+    return {
+      companyId: cid,
+      hasSubscription: false,
+      subscriptionId: null,
+      planId: null,
+      planCode: null,
+      planName: null,
+      status: 'none',
+      billingPeriod: null,
+      price: 0,
+      currency: 'PKR',
+      startsAt: null,
+      endsAt: null,
+      maxEmployees: 0,
+      allowedPages: [],
+      isBlocked: true,
+      blockReason: 'No active subscription plan is assigned to this company. Contact the Super Admin.',
+    };
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const rawStatus = String(row.status || 'active').toLowerCase() as SubscriptionStatus;
+  const isExpiredByDate = Boolean(row.ends_at && row.ends_at < today && (rawStatus === 'active' || rawStatus === 'trial'));
+  const effectiveStatus: SubscriptionStatus = isExpiredByDate ? 'expired' : rawStatus;
+
+  const isPaidOrTrial = effectiveStatus === 'active' || effectiveStatus === 'trial';
+  const features = isPaidOrTrial ? parsePlanFeatures(row.features_json) : [];
+
+  let blockReason: string | null = null;
+  if (effectiveStatus === 'suspended') blockReason = 'Your company subscription is suspended. Please contact the Super Admin.';
+  else if (effectiveStatus === 'cancelled') blockReason = 'Your company subscription has been cancelled. Please contact the Super Admin.';
+  else if (effectiveStatus === 'expired') blockReason = `Your ${row.plan_name} subscription expired on ${row.ends_at}. Please renew with the Super Admin.`;
+  else if (effectiveStatus === 'past_due') blockReason = 'Your company subscription payment is past due. Please settle the invoice to restore access.';
+
+  return {
+    companyId: cid,
+    hasSubscription: true,
+    subscriptionId: Number(row.sub_id),
+    planId: Number(row.plan_id),
+    planCode: row.plan_code,
+    planName: row.plan_name,
+    status: effectiveStatus,
+    billingPeriod: (row.billing_period as BillingPeriod) || 'monthly',
+    price: Number(row.price ?? 0),
+    currency: row.currency || 'PKR',
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    maxEmployees: Number(row.max_employees ?? 0),
+    allowedPages: features,
+    isBlocked: !isPaidOrTrial,
+    blockReason,
+  };
+}
+
+export async function checkEmployeeLimit(companyId: number): Promise<{ allowed: boolean; current: number; max: number; planName: string | null }> {
+  const ent = await loadCompanyEntitlement(companyId);
+  if (!ent || ent.isBlocked) {
+    return { allowed: false, current: 0, max: ent?.maxEmployees ?? 0, planName: ent?.planName ?? null };
+  }
+  if (!ent.maxEmployees || ent.maxEmployees <= 0) {
+    return { allowed: true, current: 0, max: 0, planName: ent.planName };
+  }
+  const row = await db()
+    .prepare(`SELECT COUNT(*) AS cnt FROM employees WHERE company_id = ? AND lower(status) NOT IN ('terminated', 'resigned', 'inactive')`)
+    .bind(companyId)
+    .first<{ cnt: number }>();
+  const current = Number(row?.cnt ?? 0);
+  return {
+    allowed: current < ent.maxEmployees,
+    current,
+    max: ent.maxEmployees,
+    planName: ent.planName,
+  };
+}

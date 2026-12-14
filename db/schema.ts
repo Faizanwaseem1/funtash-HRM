@@ -979,3 +979,63 @@ export const performanceFeedback = mysqlTable('performance_feedback', {
   index('idx_perf_feedback_emp_created').on(t.employeeId, t.createdAt),
   index('idx_perf_feedback_company').on(t.companyId),
 ]);
+
+
+// ---------- SaaS Plans, Subscriptions & Billing ----------
+
+export const subscriptionPlans = mysqlTable('subscription_plans', {
+  id: int('id').primaryKey().autoincrement(),
+  code: varchar('code', { length: 40 }).notNull().unique(),
+  name: varchar('name', { length: 80 }).notNull(),
+  description: text('description'),
+  monthlyPrice: int('monthly_price').notNull().default(0),
+  quarterlyPrice: int('quarterly_price').notNull().default(0),
+  annualPrice: int('annual_price').notNull().default(0),
+  currency: varchar('currency', { length: 10 }).notNull().default('PKR'),
+  maxEmployees: int('max_employees').notNull().default(0), // 0 = unlimited
+  featuresJson: text('features_json').notNull(), // JSON array of enabled PAGES/modules
+  isActive: boolean('is_active').notNull().default(true),
+  sortOrder: int('sort_order').notNull().default(0),
+  createdAt: epochMs('created_at').notNull(),
+  updatedAt: epochMs('updated_at').notNull(),
+});
+
+export const companySubscriptions = mysqlTable('company_subscriptions', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  planId: int('plan_id').notNull().references(() => subscriptionPlans.id),
+  status: varchar('status', { length: 30 }).notNull().default('active'), // active | trial | past_due | suspended | cancelled | expired
+  billingPeriod: varchar('billing_period', { length: 20 }).notNull().default('monthly'), // monthly | quarterly | annual
+  price: int('price').notNull().default(0),
+  currency: varchar('currency', { length: 10 }).notNull().default('PKR'),
+  startsAt: varchar('starts_at', { length: 32 }).notNull(),
+  endsAt: varchar('ends_at', { length: 32 }).notNull(),
+  autoRenew: boolean('auto_renew').notNull().default(true),
+  notes: text('notes'),
+  createdAt: epochMs('created_at').notNull(),
+  updatedAt: epochMs('updated_at').notNull(),
+}, (t) => [
+  index('idx_company_subs_company').on(t.companyId),
+  index('idx_company_subs_status').on(t.status),
+]);
+
+export const subscriptionPayments = mysqlTable('subscription_payments', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  subscriptionId: int('subscription_id').notNull().references(() => companySubscriptions.id),
+  planId: int('plan_id').notNull().references(() => subscriptionPlans.id),
+  amount: int('amount').notNull().default(0),
+  currency: varchar('currency', { length: 10 }).notNull().default('PKR'),
+  status: varchar('status', { length: 20 }).notNull().default('paid'), // paid | pending | failed | refunded
+  paymentMethod: varchar('payment_method', { length: 40 }).notNull().default('bank_transfer'),
+  referenceNo: varchar('reference_no', { length: 100 }),
+  paidAt: varchar('paid_at', { length: 32 }),
+  periodStart: varchar('period_start', { length: 32 }),
+  periodEnd: varchar('period_end', { length: 32 }),
+  notes: text('notes'),
+  recordedBy: int('recorded_by'),
+  createdAt: epochMs('created_at').notNull(),
+}, (t) => [
+  index('idx_sub_payments_company').on(t.companyId),
+  index('idx_sub_payments_sub').on(t.subscriptionId),
+]);

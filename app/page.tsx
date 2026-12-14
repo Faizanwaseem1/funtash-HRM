@@ -29,6 +29,9 @@ import { VideoMeetings } from '@/app/components/meetings/VideoMeetings';
 import { FEATURES } from '@/app/lib/features';
 import { UsersAccess } from '@/app/components/companies/UsersAccess';
 import { ActivityLog } from '@/app/components/companies/ActivityLog';
+import { SuperAdminOverview } from '@/app/components/super-admin/SuperAdminOverview';
+import { PlansManager } from '@/app/components/super-admin/PlansManager';
+import { SubscriptionsBilling } from '@/app/components/super-admin/SubscriptionsBilling';
 import { Inventory } from '@/app/components/inventory/Inventory';
 import { DeviceFilter, useDeviceFilter } from '@/app/components/common/DeviceFilter';
 import { sessionFromAuth, roleLabel, type AuthPayload } from '@/app/lib/auth/session-client';
@@ -73,6 +76,21 @@ export default function Home() {
   const isSuper = session
     ? session.accessRole ? session.accessRole === 'super_admin' : session.company === 'All Companies'
     : false;
+
+  const [superMode, setSuperModeState] = useState<'portal' | 'hr'>(() => {
+    try { return localStorage.getItem('hrm_super_mode') === 'hr' ? 'hr' : 'portal'; } catch { return 'portal'; }
+  });
+  const setSuperMode = (m: 'portal' | 'hr') => {
+    setSuperModeState(m);
+    try { localStorage.setItem('hrm_super_mode', m); } catch { /* ignore */ }
+    setActive(m === 'portal' ? 'Platform Overview' : 'Overview');
+  };
+  const SUPER_PORTAL_PAGES = ['Platform Overview', 'Companies & Billing', 'Subscription Plans', 'Users & Access', 'Activity Log'];
+  useEffect(() => {
+    if (isSuper && superMode === 'portal' && !SUPER_PORTAL_PAGES.includes(active)) {
+      setActive('Platform Overview');
+    }
+  }, [isSuper, superMode, active]);
 
   // Employee logins with a role (Users & Access → Roles) can switch between their portal and the admin panel.
   const [panelMode, setPanelModeState] = useState<'portal' | 'admin'>(() => {
@@ -482,27 +500,92 @@ export default function Home() {
             boxSizing: 'border-box',
           }}
         >
-          <p className="nav-label">Workspace</p>
-          {[...primaryNav.slice(0, 5), ...(FEATURES.videoMeetings ? [['Video Meetings', '📹']] : []), ...primaryNav.slice(5)].filter(([item]) => pageAllowed(item)).map(([item, icon]) => (
-            <NavButton
-              key={item}
-              item={item}
-              icon={icon}
-              active={active}
-              onClick={navigate}
-              badge={item === 'Leave' && pendingLeaves.length > 0 ? String(pendingLeaves.length) : undefined}
-            />
-          ))}
-          {[...managementNav, ['Activity Log', '◷']].some(([item]) => pageAllowed(item)) && <p className="nav-label second">Management</p>}
-          {[...managementNav, ['Activity Log', '◷']].filter(([item]) => pageAllowed(item)).map(([item, icon]) => (
-            <NavButton
-              key={item}
-              item={item}
-              icon={icon}
-              active={active}
-              onClick={navigate}
-            />
-          ))}
+          {isSuper && superMode === 'portal' ? (
+            <>
+              <p className="nav-label">Super Admin Portal</p>
+              {[
+                ['Platform Overview', '◈'],
+                ['Companies & Billing', '◫'],
+                ['Subscription Plans', '✦'],
+                ['Users & Access', '⛨'],
+                ['Activity Log', '◷'],
+              ].map(([item, icon]) => (
+                <NavButton
+                  key={item}
+                  item={item}
+                  icon={icon}
+                  active={active}
+                  onClick={navigate}
+                />
+              ))}
+              <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                <button
+                  type="button"
+                  onClick={() => setSuperMode('hr')}
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    borderRadius: 8,
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    background: 'rgba(255,255,255,0.06)',
+                    color: '#e2e8f0',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  Open HR Operations →
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              {isSuper && (
+                <div style={{ marginBottom: 12 }}>
+                  <button
+                    type="button"
+                    onClick={() => setSuperMode('portal')}
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      borderRadius: 8,
+                      border: '1px solid rgba(96,165,250,0.4)',
+                      background: 'rgba(37,99,235,0.2)',
+                      color: '#dbeafe',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    ← Back to Super Admin Portal
+                  </button>
+                </div>
+              )}
+              <p className="nav-label">Workspace</p>
+              {[...primaryNav.slice(0, 5), ...(FEATURES.videoMeetings ? [['Video Meetings', '📹']] : []), ...primaryNav.slice(5)].filter(([item]) => pageAllowed(item)).map(([item, icon]) => (
+                <NavButton
+                  key={item}
+                  item={item}
+                  icon={icon}
+                  active={active}
+                  onClick={navigate}
+                  badge={item === 'Leave' && pendingLeaves.length > 0 ? String(pendingLeaves.length) : undefined}
+                />
+              ))}
+              {[...managementNav, ['Activity Log', '◷']].some(([item]) => pageAllowed(item)) && <p className="nav-label second">Management</p>}
+              {[...managementNav, ['Activity Log', '◷']].filter(([item]) => pageAllowed(item)).map(([item, icon]) => (
+                <NavButton
+                  key={item}
+                  item={item}
+                  icon={icon}
+                  active={active}
+                  onClick={navigate}
+                />
+              ))}
+            </>
+          )}
         </nav>
       </aside>
 
@@ -658,9 +741,22 @@ export default function Home() {
         </header>
 
         <div className="content">
-          {inAdminPanel && !pageAllowed(active) ? (
+          {!isSuper && session?.subscription?.isBlocked ? (
+            <div className="panel" style={{ maxWidth: 560, margin: '48px auto', padding: 32, textAlign: 'center' }}>
+              <h2 style={{ margin: '0 0 8px', color: '#b91c1c' }}>Subscription Access Paused</h2>
+              <p style={{ margin: '0 0 16px', color: '#475569', fontSize: 13.5 }}>
+                {session.subscription.blockReason || 'Your company subscription is inactive. Please contact your Super Admin.'}
+              </p>
+              <button type="button" className="secondary-btn" onClick={handleLogout}>Sign Out</button>
+            </div>
+          ) : inAdminPanel && !pageAllowed(active) ? (
             <div style={{ padding: 60, textAlign: 'center', color: '#64748b', fontSize: 14 }}>{accessReady ? 'Opening…' : 'Checking your access…'}</div>
           ) : <>
+          {active === 'Platform Overview' && isSuper && <SuperAdminOverview onNavigate={navigate} />}
+          {active === 'Companies & Billing' && isSuper && (
+            <SubscriptionsBilling flash={flash} onNewCompany={() => setModal('company')} />
+          )}
+          {active === 'Subscription Plans' && isSuper && <PlansManager flash={flash} />}
           {active === 'Overview' && (
             <Overview setActive={navigate} openModal={setModal} flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} />
           )}

@@ -12,6 +12,7 @@ import type { DbClient } from '@/db';
  *    (super admin broadcasts too). Secrets, tokens and file contents are never stored.
  */
 import { getRuntimeEnv } from '@/app/lib/runtime';
+import { loadCompanyEntitlement, type CompanyEntitlement } from '@/app/lib/saas/plans';
 
 const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 
@@ -21,7 +22,7 @@ export const PAGES = [
   'Companies', 'Designations', 'Holidays', 'Biometric Devices', 'Inventory',
 ] as const;
 export type Page = (typeof PAGES)[number];
-export const SUPER_ONLY_PAGES = ['Users & Access', 'Activity Log'] as const;
+export const SUPER_ONLY_PAGES = ['Platform Overview', 'Subscriptions & Plans', 'Billing & Payments', 'Users & Access', 'Activity Log'] as const;
 
 /** 'open' = no page check (login, own profile, own payslip, meetings). 'super' = super admin only. Else: the pages that may use it. */
 type Need = 'open' | 'super' | Page[];
@@ -39,6 +40,7 @@ const RULE_LIST: Rule[] = [
   { prefix: '/api/meetings', read: 'open', write: 'open' },
   { prefix: '/api/livekit', read: 'open', write: 'open' },
 
+  { prefix: '/api/super-admin', read: 'super', write: 'super' },
   { prefix: '/api/users', read: 'super', write: 'super' },
   { prefix: '/api/access-roles', read: 'super', write: 'super' },
   { prefix: '/api/activity', read: 'super', write: 'super' },
@@ -99,22 +101,47 @@ export function ruleFor(path: string, method: string): { need: Need; page: strin
 }
 
 /** `setupMissing` = migration 0028 not applied: non-super logins get no admin pages (fail closed). */
-export type Access = { roleId: number | null; roleName: string | null; pages: string[]; setupMissing?: boolean };
+export type Access = {
+  roleId: number | null;
+  roleName: string | null;
+  pages: string[];
+  setupMissing?: boolean;
+  subscription?: CompanyEntitlement | null;
+  subscriptionBlocked?: string | null;
+};
 
 /** The access role of a login (company admins without one get the ready-made "Company admin" role). */
-export async function loadAccess(user: { id: number; role: string }): Promise<Access> {
-  if (user.role === 'super_admin') return { roleId: null, roleName: 'Super admin', pages: [...PAGES, ...SUPER_ONLY_PAGES] };
+export async function loadAccess(user: { id: number; role: string; companyId?: number | null }): Promise<Access> {
+  if (user.role === 'super_admin') return { roleId: null, roleName: 'Super admin', pages: [...PAGES, ...SUPER_ONLY_PAGES], subscription: null, subscriptionBlocked: null };
   try {
     const row = await db().prepare(
-      `SELECT r.id, r.name, r.pages FROM users u
+      `SELECT r.id, r.name, r.pages, COALESCE(u.company_id, e.company_id) AS eff_company_id FROM users u
+         LEFT JOIN employees e ON e.id = u.employee_id
          JOIN access_roles r ON r.id = COALESCE(u.access_role_id, CASE WHEN u.role = 'company_admin'
               THEN (SELECT id FROM access_roles WHERE is_system = 1 ORDER BY id LIMIT 1) END)
         WHERE u.id = ?`,
-    ).bind(user.id).first<{ id: number; name: string; pages: string }>();
+    ).bind(user.id).first<{ id: number; name: string; pages: string; eff_company_id: number | null }>();
     if (!row) return { roleId: null, roleName: null, pages: [] };
     let pages: string[] = [];
     try { pages = (JSON.parse(row.pages) as string[]).filter(p => (PAGES as readonly string[]).includes(p)); } catch { /* empty */ }
-    return { roleId: Number(row.id), roleName: row.name, pages };
+
+    const effCompanyId = user.companyId ?? row.eff_company_id ?? null;
+    const subscription = effCompanyId != null ? await loadCompanyEntitlement(effCompanyId) : null;
+    if (subscription) {
+      if (subscription.isBlocked) {
+        return {
+          roleId: Number(row.id),
+          roleName: row.name,
+          pages: [],
+          subscription,
+          subscriptionBlocked: subscription.blockReason || 'Company subscription is inactive.',
+        };
+      }
+      const planSet = new Set<string>(subscription.allowedPages);
+      pages = pages.filter(p => planSet.has(p));
+    }
+
+    return { roleId: Number(row.id), roleName: row.name, pages, subscription, subscriptionBlocked: null };
   } catch {
     // Migration 0028 not applied (or access_roles unreadable): fail closed.
     return { roleId: null, roleName: null, pages: [], setupMissing: true };

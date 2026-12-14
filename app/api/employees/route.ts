@@ -9,6 +9,7 @@ import { employeeOnDeviceCondition, readDeviceFilter } from '@/app/lib/biometric
 import { readInactivation, recordStatusChange } from '@/app/lib/employees/inactivation';
 import { heldAssets } from '@/app/lib/inventory/queries';
 import { getNationalIdConfig } from '@/app/lib/employees/national-id';
+import { checkEmployeeLimit } from '@/app/lib/saas/plans';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
@@ -225,6 +226,16 @@ export async function POST(request: Request) {
         .bind(data.company || 'Funtash Technologies')
         .first<{ id: number }>();
       companyId = companyRow?.id ?? 1;
+    }
+
+    if (auth.user.role !== 'super_admin') {
+      const limit = await checkEmployeeLimit(companyId);
+      if (!limit.allowed) {
+        return NextResponse.json(
+          { error: `Employee limit reached for your ${limit.planName || 'current'} plan (${limit.current}/${limit.max} active employees). Please upgrade your subscription.` },
+          { status: 403 },
+        );
+      }
     }
 
     let designationId: number | null = null;

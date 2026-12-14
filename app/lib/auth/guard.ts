@@ -76,12 +76,17 @@ export async function requireAuth(
     if (user.role === 'company_admin') {
       access = await loadAccess(user);
       if (access.setupMissing) return forbidden('Access roles are not set up yet (migration 0028). Ask the super admin.');
+      if (access.subscriptionBlocked) return forbidden(access.subscriptionBlocked);
       if (!allowed(rule.need, access.pages)) {
+        if (access.subscription && Array.isArray(rule.need) && !rule.need.some(p => access!.subscription!.allowedPages.includes(p))) {
+          return forbidden(`Your ${access.subscription.planName || 'current'} plan does not include the ${rule.page} module. Ask your Super Admin to upgrade.`);
+        }
         return forbidden(rule.need === 'super' ? 'Only a super admin can do this.' : `Your role does not include the ${rule.page} page.`);
       }
     } else if (user.role === 'employee' && req.headers.get('x-hrm-mode') === 'admin') {
       // An employee with a role, working in the admin panel: company admin of their own company for granted pages only.
       access = await loadAccess(user);
+      if (access.subscriptionBlocked) return forbidden(access.subscriptionBlocked);
       if (access.pages.length && allowed(rule.need, access.pages)) {
         // Company always comes from the linked employee record; a conflicting login company is refused.
         const empCompany = await employeeCompany(user.employeeId);
