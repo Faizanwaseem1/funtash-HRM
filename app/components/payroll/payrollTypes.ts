@@ -48,6 +48,7 @@ export type PayrollItem = {
   employeeStatus?: string;
   designation?: string;
   department?: string;
+  workingEmail?: string;
   joinedAt?: string | null;
   cnic?: string;
   compensation?: number;

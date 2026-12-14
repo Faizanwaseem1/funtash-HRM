@@ -384,6 +384,9 @@ export default function Home() {
     setActive(item);
     setMobileOpen(false);
     setNotificationsOpen(false);
+    if (item === 'Payroll') {
+      window.dispatchEvent(new Event('hrm:payroll-main'));
+    }
   };
 
   const flash = useCallback((message: string) => {

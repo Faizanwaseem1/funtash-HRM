@@ -8,8 +8,9 @@ import { getCompanyBadge } from '@/app/components/common/CompanyBadge';
 import { withDevice } from '@/app/components/common/DeviceFilter';
 import { EmployeeAvatar } from '@/app/components/common/PhotoPicker';
 import { EmployeeLoans } from '@/app/components/employees/EmployeeLoans';
-import { Icon, RowMenu, Tabs, compareStaffId, useConfirm } from '@/app/components/common/ui-kit';
+import { Icon, StatusBadge, Tabs, compareStaffId, useConfirm } from '@/app/components/common/ui-kit';
 import { SalaryReport } from './SalaryReport';
+import { SalaryDetails } from './SalaryDetails';
 
 import {
   ACTION_LABELS,
@@ -113,6 +114,9 @@ export function Payroll({
 
   const [loadError, setLoadError] = useState('');
   const [working, setWorking] = useState(false);
+  const [detailEmployeeId, setDetailEmployeeId] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'draft' | 'processed' | 'missing'>('all');
 
   const fetchPayroll = async (targetMonth = '', _targetGrace = graceMinutes) => {
     setLoading(true);
@@ -141,6 +145,15 @@ export function Payroll({
     fetchPayroll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceId]);
+
+  useEffect(() => {
+    const onMain = () => {
+      setDetailEmployeeId(null);
+      setPageTab('register');
+    };
+    window.addEventListener('hrm:payroll-main', onMain);
+    return () => window.removeEventListener('hrm:payroll-main', onMain);
+  }, []);
 
   const handlePrevMonth = () => {
     if (!month) return;
@@ -413,19 +426,36 @@ export function Payroll({
     }
   };
 
-  const totalBasic = payroll.reduce((sum, item) => sum + item.basicSalary, 0);
-  const totalDeductions = payroll.reduce(
-    (sum, item) => sum + item.attendanceDeduction + item.providentFund + (item.loanDeduction || 0),
+  const filteredPayroll = payroll
+    .filter(p => {
+      if (companyFilter !== 'All companies' && p.company !== companyFilter) return false;
+      if (statusFilter === 'draft' && p.status === 'processed') return false;
+      if (statusFilter === 'processed' && p.status !== 'processed') return false;
+      if (statusFilter === 'missing' && !p.salaryMissing) return false;
+      const q = searchQuery.trim().toLowerCase();
+      if (q) {
+        const hay = `${p.employeeName} ${p.employeeCode} ${p.department || ''} ${p.designation || ''} ${p.company || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => compareStaffId(a.employeeCode || '', b.employeeCode || ''));
+
+  const detailItem = detailEmployeeId ? payroll.find(p => p.employeeId === detailEmployeeId) || null : null;
+
+  const totalBasic = filteredPayroll.reduce((sum, item) => sum + item.basicSalary, 0);
+  const totalDeductions = filteredPayroll.reduce(
+    (sum, item) => sum + item.attendanceDeduction + item.providentFund + (item.configuredDeductions || 0) + (item.taxDeduction || 0) + (item.loanDeduction || 0),
     0
   );
-  const totalBonuses = payroll.reduce((sum, item) => sum + (item.bonus || 0), 0);
-  const totalNet = payroll.reduce((sum, item) => sum + item.netSalary, 0);
+  const totalBonuses = filteredPayroll.reduce((sum, item) => sum + (item.bonus || 0) + (item.compensation || 0) + (item.supportAmount || 0), 0);
+  const totalNet = filteredPayroll.reduce((sum, item) => sum + item.netSalary, 0);
   const pageTabs = (
     <div style={{ marginBottom: 14 }}>
       <Tabs
         tabs={[{ key: 'register' as const, label: 'Monthly payroll' }, { key: 'report' as const, label: 'Salary report' }]}
         value={pageTab}
-        onChange={setPageTab}
+        onChange={t => { setDetailEmployeeId(null); setPageTab(t); }}
       />
     </div>
   );
@@ -446,6 +476,29 @@ export function Payroll({
 
   return (
     <>
+      {detailItem ? (
+        <SalaryDetails
+          key={`${detailItem.employeeId}-${detailItem.bonus}-${detailItem.bonusReason || ''}`}
+          item={detailItem}
+          month={month}
+          graceMinutes={graceMinutes}
+          onBack={() => setDetailEmployeeId(null)}
+          onRefresh={() => fetchPayroll(month, graceMinutes)}
+          onOpenSalaryModal={() => openSalaryModal(detailItem)}
+          onOpenLoans={() => setLoanEmp(detailItem)}
+          onOpenCompensation={() => openCompensation(detailItem)}
+          onOpenBreakdown={() => setBreakdownEmp(detailItem)}
+          onOpenWaiveModal={() => {
+            setWaiveEmp(detailItem);
+            setCustomDeduction(detailItem.attendanceDeduction);
+            setWaiveNote('');
+            setShowWaiveModal(true);
+          }}
+          onOpenPayslip={() => setSelectedSlip(detailItem)}
+          flash={flash}
+        />
+      ) : (
+        <>
       <PageHeader
         eyebrow="COMPENSATION & BENEFITS"
         title="Payroll"
@@ -484,25 +537,55 @@ export function Payroll({
       </PageHeader>
       {pageTabs}
 
-      {/* Control Bar: Period & Grace Period Settings */}
+      {/* Summary KPIs */}
+      <div className="kpi-grid" style={{ marginBottom: 16 }}>
+        <Metric
+          icon={<Icon name="card" size={18} />}
+          title="Total Basic"
+          value={`₨ ${totalBasic.toLocaleString()}`}
+          trend={`${filteredPayroll.length} employee${filteredPayroll.length === 1 ? '' : 's'} shown`}
+          tone="blue"
+        />
+        <Metric
+          icon={<Icon name="alert" size={18} />}
+          title="Total Deductions"
+          value={`₨ ${totalDeductions.toLocaleString()}`}
+          trend="Attendance, PF, tax & loans"
+          tone="amber"
+        />
+        <Metric
+          icon={<Icon name="star" size={18} />}
+          title="Bonuses & Incentives"
+          value={`₨ ${totalBonuses.toLocaleString()}`}
+          trend="Bonuses, compensation & support"
+          tone="green"
+        />
+        <Metric
+          icon={<Icon name="check" size={18} />}
+          title="Total Net Payable"
+          value={`₨ ${totalNet.toLocaleString()}`}
+          trend={processedCount > 0 && draftCount === 0 ? 'Month processed' : `${draftCount} draft · ${processedCount} processed`}
+          tone="purple"
+        />
+      </div>
+
+      {/* Control & Filter Bar */}
       <div
+        className="panel"
         style={{
-          background: '#ffffff',
-          border: '1px solid #e2e8f0',
-          borderRadius: '8px',
-          padding: '10px 16px',
+          padding: '12px 16px',
           marginBottom: '16px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '12px',
+          gap: '10px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>
-              Period:
+            <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>
+              Period
             </span>
             <div
               style={{
@@ -511,8 +594,10 @@ export function Payroll({
                 gap: '4px',
                 background: '#f8fafc',
                 border: '1px solid #cbd5e1',
-                borderRadius: '6px',
+                borderRadius: '8px',
                 padding: '2px 6px',
+                height: 36,
+                boxSizing: 'border-box',
               }}
             >
               <button
@@ -541,7 +626,7 @@ export function Payroll({
                 style={{
                   border: 'none',
                   background: 'transparent',
-                  fontSize: '12px',
+                  fontSize: '12.5px',
                   fontWeight: 700,
                   color: '#0f172a',
                   outline: 'none',
@@ -567,37 +652,76 @@ export function Payroll({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderLeft: '1px solid #e2e8f0', paddingLeft: '12px' }}>
-            <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
-              Company:
-            </span>
-            <select
-              value={companyFilter}
-              onChange={e => setCompanyFilter(e.target.value as any)}
-              style={{
-                fontSize: '12px',
-                padding: '4px 8px',
-                borderRadius: '4px',
-                border: '1px solid #cbd5e1',
-                background: '#ffffff',
-                color: '#0f172a',
-                fontWeight: 600,
-              }}
-            >
-              <option value="All companies">All companies</option>
-              {companyOptions.map(company => {
-                const badge = getCompanyBadge(company.name);
-                return (
-                  <option key={company.id} value={company.name}>
-                    {badge.icon} {company.name}
-                  </option>
-                );
-              })}
-            </select>
-          </div>
+          <select
+            aria-label="Filter by company"
+            value={companyFilter}
+            onChange={e => setCompanyFilter(e.target.value as any)}
+            style={{
+              height: 36,
+              fontSize: '12.5px',
+              padding: '0 10px',
+              borderRadius: '8px',
+              border: '1px solid #cbd5e1',
+              background: '#ffffff',
+              color: '#0f172a',
+              fontWeight: 600,
+            }}
+          >
+            <option value="All companies">All companies</option>
+            {companyOptions.map(company => {
+              const badge = getCompanyBadge(company.name);
+              return (
+                <option key={company.id} value={company.name}>
+                  {badge.icon} {company.name}
+                </option>
+              );
+            })}
+          </select>
+
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value as any)}
+            style={{
+              height: 36,
+              fontSize: '12.5px',
+              padding: '0 10px',
+              borderRadius: '8px',
+              border: '1px solid #cbd5e1',
+              background: '#ffffff',
+              color: '#0f172a',
+              fontWeight: 600,
+            }}
+          >
+            <option value="all">All statuses</option>
+            <option value="draft">Draft</option>
+            <option value="processed">Processed</option>
+            <option value="missing">Missing salary</option>
+          </select>
         </div>
 
-      
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 220px', maxWidth: 320 }}>
+          <input
+            type="search"
+            placeholder="Search employee, ID, department…"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            style={{
+              width: '100%',
+              height: 36,
+              borderRadius: 8,
+              border: '1px solid #cbd5e1',
+              padding: '0 10px',
+              fontSize: 12.5,
+              background: '#fff',
+            }}
+          />
+          {(searchQuery || statusFilter !== 'all') && (
+            <button type="button" className="secondary-btn btn-sm" onClick={() => { setSearchQuery(''); setStatusFilter('all'); }}>
+              Clear
+            </button>
+          )}
+        </div>
       </div>
 
       {deviceId && (
@@ -637,11 +761,8 @@ export function Payroll({
                   : 'Draft — amounts update live from attendance until you click Process Payroll.'}
             </small>
           </div>
-          <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
-            {payroll.filter(p => {
-              if (companyFilter === 'All companies') return true;
-              return p.company === companyFilter;
-            }).length} Employees
+          <span style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 600 }}>
+            {filteredPayroll.length} Employee{filteredPayroll.length === 1 ? '' : 's'}
           </span>
         </div>
 
@@ -655,26 +776,32 @@ export function Payroll({
                 <th>Bonus</th>
                 <th>Deductions</th>
                 <th>Net Payable</th>
-                <th style={{ width: 56, textAlign: 'right' }} aria-label="Actions" />
+                <th style={{ width: 58, textAlign: 'center' }}>View</th>
               </tr>
             </thead>
             <tbody>
-              {payroll
-                .filter(p => {
-                  if (companyFilter === 'All companies') return true;
-                  return p.company === companyFilter;
-                })
-                .sort((a, b) => compareStaffId(a.employeeCode || '', b.employeeCode || ''))
-                .map(p => {
+              {loading ? (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#64748b' }}>
+                    Loading payroll register…
+                  </td>
+                </tr>
+              ) : filteredPayroll.length === 0 ? (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#64748b' }}>
+                    No employees match the current filters.
+                  </td>
+                </tr>
+              ) : filteredPayroll.map(p => {
                   // ✅ FIX 3: Use shared getCompanyBadge — supports any number of companies
                   const badge = getCompanyBadge(p.company);
                   const totalEmployeeDeductions = p.attendanceDeduction + p.providentFund + (p.configuredDeductions || 0) + (p.taxDeduction || 0) + (p.loanDeduction || 0);
                   return (
-                    <tr key={p.employeeId} className="clickable-row" title="Open payslip"
+                    <tr key={p.employeeId} className="clickable-row" title="Click to view salary details"
                       onClick={ev => {
                         // Clicks on the row's own buttons and fields do their own thing.
                         if ((ev.target as HTMLElement).closest('button, a, input, select, label, .ui-menu')) return;
-                        if (!p.salaryMissing) setSelectedSlip(p);
+                        setDetailEmployeeId(p.employeeId);
                       }}>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -699,23 +826,25 @@ export function Payroll({
                               </span>
                             )}
                           </div>
-                          <span style={{ fontSize: '11px', color: '#64748b', display: 'block', marginTop: '2px' }}>
-                            {p.employeeCode}
-                            <span
-                              style={{
-                                marginLeft: 6,
-                                fontSize: 9.5,
-                                fontWeight: 700,
-                                padding: '1px 5px',
-                                borderRadius: 3,
-                                background: p.status === 'processed' ? '#ecfdf5' : '#f1f5f9',
-                                color: p.status === 'processed' ? '#047857' : '#64748b',
-                                border: `1px solid ${p.status === 'processed' ? '#a7f3d0' : '#e2e8f0'}`,
-                              }}
-                            >
-                              {p.status === 'processed' ? 'Processed' : 'Draft'}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                            <span style={{ fontSize: '11px', color: '#64748b' }}>
+                              {p.employeeCode || 'No ID'}
                             </span>
-                          </span>
+                            <StatusBadge
+                              status={p.status === 'processed' ? 'processed' : 'draft'}
+                              label={p.status === 'processed' ? 'Processed' : 'Draft'}
+                            />
+                            {p.supportAmount ? (
+                              <span className="ui-badge good" title={(p.supportDetails || []).map(s => `${s.reason}: Rs ${s.amount.toLocaleString()}`).join(', ') || 'Support'}>
+                                +₨ {p.supportAmount.toLocaleString()} support
+                              </span>
+                            ) : null}
+                            {p.loanDeduction ? (
+                              <span className="ui-badge brand" title="Loan installment this month">
+                                Loan ₨ {p.loanDeduction.toLocaleString()}
+                              </span>
+                            ) : null}
+                          </div>
                           {p.changedSinceProcessed && (
                             <small style={{ display: 'block', fontSize: 10, color: '#b45309', marginTop: 2 }}>
                               Attendance changed after processing (would now be ₨ {(p.liveNetSalary ?? 0).toLocaleString()})
@@ -944,25 +1073,22 @@ export function Payroll({
                     </strong>
                   </td>
 
-                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {p.supportAmount ? (
-                      <span className="ui-badge good" title={(p.supportDetails || []).map(s => `${s.reason}: Rs ${s.amount.toLocaleString()}`).join(', ') || 'Support'} style={{ marginRight: 6 }}>
-                        Support + ₨ {p.supportAmount.toLocaleString()}
-                      </span>
-                    ) : null}
-                    {p.loanDeduction ? (
-                      <span className="ui-badge brand" title="Loan installment this month" style={{ marginRight: 6 }}>
-                        Loan ₨ {p.loanDeduction.toLocaleString()}
-                      </span>
-                    ) : null}
-                    <RowMenu
-                      label={`Actions for ${p.employeeName}`}
-                      items={[
-                        { label: 'Payslip', icon: 'file', disabled: p.salaryMissing, onClick: () => setSelectedSlip(p) },
-                        { label: 'Loans & support', icon: 'card', onClick: () => setLoanEmp(p) },
-                        { label: 'History', icon: 'history', onClick: () => openHistory(p) },
-                      ]}
-                    />
+                  <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                    <button
+                      type="button"
+                      className="secondary-btn btn-sm"
+                      onClick={() => setDetailEmployeeId(p.employeeId)}
+                      title="View salary details"
+                      aria-label={`View salary details for ${p.employeeName}`}
+                      style={{
+                        padding: '6px 9px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Icon name="eye" size={15} />
+                    </button>
                   </td>
                 </tr>
               );
@@ -971,6 +1097,8 @@ export function Payroll({
           </table>
         </div>
       </section>
+        </>
+      )}
 
       {confirmNode}
 

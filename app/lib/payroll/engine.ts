@@ -44,6 +44,7 @@ export type PayrollRow = {
   employeeStatus: string;
   designation: string;
   department: string;
+  workingEmail: string;
   joinedAt: string | null;
   cnic: string;
   status: 'draft' | 'processed';
@@ -118,7 +119,7 @@ type Employee = {
   id: number; name: string; code: string; status: string; company: string | null;
   company_id: number; designation_id: number | null;
   company_logo_url: string | null; company_address: string | null; company_website: string | null;
-  designation: string | null; department: string | null; joined_at: string | null; cnic: string | null;
+  designation: string | null; department: string | null; working_email: string | null; joined_at: string | null; cnic: string | null;
 };
 type Base = { basic_salary: number; provident_fund: number; accommodation: number };
 type SalaryRecord = Record<string, any>;
@@ -254,7 +255,7 @@ export async function buildPayroll(
   const employees = (await db.prepare(
     `SELECT e.id, e.company_id, e.designation_id, e.full_name AS name, e.employee_code AS code, e.status, c.name AS company,
             c.logo_url AS company_logo_url, c.address AS company_address, c.website AS company_website,
-            ds.name AS designation, e.department, e.joined_at, e.cnic
+            ds.name AS designation, e.department, e.working_email, e.joined_at, e.cnic
        FROM employees e
        LEFT JOIN companies c ON c.id = e.company_id
        LEFT JOIN designations ds ON ds.id = e.designation_id
@@ -338,6 +339,7 @@ export async function buildPayroll(
       employeeStatus: e.status,
       designation: e.designation || '',
       department: e.department || '',
+      workingEmail: e.working_email || '',
       joinedAt: e.joined_at || null,
       cnic: e.cnic && !String(e.cnic).startsWith('PENDING') ? String(e.cnic) : '',
       baseBasicSalary: base ? Number(base.basic_salary) : null,
