@@ -3,17 +3,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Employee, DesignationItem } from '@/app/types/hrm';
 import { DEPARTMENT_DESIGNATIONS } from '@/app/types/hrm';
+import { NATIONAL_ID_CONFIGS, detectNationalIdCountry, getNationalIdConfig } from '@/app/lib/employees/national-id';
 
 /* ============================================================
    Constraint helpers — mirrored verbatim from EmployeeForm.tsx
    ============================================================ */
-
-function formatCnic(digits: string) {
-  const d = digits.replace(/\D/g, '').slice(0, 13);
-  if (d.length <= 5) return d;
-  if (d.length <= 12) return `${d.slice(0, 5)}-${d.slice(5)}`;
-  return `${d.slice(0, 5)}-${d.slice(5, 12)}-${d.slice(12)}`;
-}
 
 function designationLabel(d: any): string {
   return d?.title ?? d?.name ?? '';
@@ -204,6 +198,7 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
       staffId: String((employee as any).staffId ?? (employee as any).staff_id ?? ''),
       name: employee.name ?? '',
       fatherName: employee.fatherName ?? '',
+      idCountry: detectNationalIdCountry(employee.cnic, (employee as any).nationality),
       cnic: employee.cnic ?? '',
       dob: employee.dob ?? '',
       maritalStatus: employee.maritalStatus ?? 'Single',
@@ -402,19 +397,40 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
               />
             </Field>
 
-            <Field label="CNIC / NADRA Number">
-              <input
-                type="text"
-                value={form.cnic}
-                maxLength={15}
-                inputMode="numeric"
+            <Field label="ID Country / Format">
+              <select
+                value={form.idCountry || 'PK'}
                 onChange={e => {
-                  const digits = e.target.value.replace(/\D/g, '').slice(0, 13);
-                  set('cnic', formatCnic(digits));
+                  const nextCountry = e.target.value;
+                  const cfg = getNationalIdConfig(nextCountry);
+                  set('idCountry', nextCountry);
+                  if (form.cnic) set('cnic', cfg.format(form.cnic));
                 }}
                 style={inputStyle}
-              />
+              >
+                {NATIONAL_ID_CONFIGS.map(cfg => (
+                  <option key={cfg.code} value={cfg.code}>{cfg.country}</option>
+                ))}
+              </select>
             </Field>
+
+            {(() => {
+              const idCfg = getNationalIdConfig(form.idCountry);
+              return (
+                <Field label={idCfg.label}>
+                  <input
+                    type="text"
+                    value={form.cnic}
+                    placeholder={idCfg.placeholder}
+                    maxLength={idCfg.maxLength}
+                    inputMode={idCfg.numericOnly ? 'numeric' : 'text'}
+                    onChange={e => set('cnic', idCfg.format(e.target.value))}
+                    style={inputStyle}
+                  />
+                  <small style={{ color: '#64748b', fontSize: 11 }}>{idCfg.hint}</small>
+                </Field>
+              );
+            })()}
 
             <Field label="Date of Birth * (For Birthday Alerts)">
               <input
