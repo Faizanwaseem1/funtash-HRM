@@ -8,6 +8,7 @@ import { adminEmployeeIds, deleteEmployees } from '@/app/lib/employees/delete-em
 import { employeeOnDeviceCondition, readDeviceFilter } from '@/app/lib/biometric/device-filter';
 import { readInactivation, recordStatusChange } from '@/app/lib/employees/inactivation';
 import { heldAssets } from '@/app/lib/inventory/queries';
+import { getNationalIdConfig } from '@/app/lib/employees/national-id';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
@@ -170,7 +171,8 @@ export async function POST(request: Request) {
       }
 
       data = {
-        name: str('name'), staffId: str('staffId'), employeeCode: str('employeeCode'), fatherName: str('fatherName'), cnic: str('cnic'),
+        name: str('name'), staffId: str('staffId'), employeeCode: str('employeeCode'), fatherName: str('fatherName'),
+        idCountry: str('idCountry') || 'PK', cnic: str('cnic'),
         dob: str('dob'), maritalStatus: str('maritalStatus'), address: str('address'),
         workingEmail: str('workingEmail'), portalPassword: str('portalPassword'),
         phone: str('phone'), whatsapp: str('whatsapp'), whatsappVerified: str('whatsappVerified'),
@@ -199,7 +201,8 @@ export async function POST(request: Request) {
 
     if (!data.name?.trim()) return NextResponse.json({ error: 'Full name is required.' }, { status: 400 });
     if (!data.fatherName?.trim()) return NextResponse.json({ error: 'Father/Guardian name is required.' }, { status: 400 });
-    if ((data.cnic ?? '').replace(/\D/g, '').length !== 13) return NextResponse.json({ error: 'CNIC must be 13 digits.' }, { status: 400 });
+    const idErr = getNationalIdConfig(data.idCountry || 'PK').validate(data.cnic ?? '');
+    if (idErr) return NextResponse.json({ error: idErr }, { status: 400 });
 
     // Employee ID (staff_id): typed by the admin, required, unique across all companies.
     const staffId = String(data.staffId || data.employeeCode || '').trim().slice(0, 30);

@@ -5,13 +5,7 @@ import type { DesignationItem } from '@/app/types/hrm';
 import { DEPARTMENT_DESIGNATIONS } from '@/app/types/hrm';
 import { PhotoPicker } from '@/app/components/common/PhotoPicker';
 import { DOC_KINDS, MAX_DOC_LABEL, tooLargeFiles } from '@/app/lib/employees/document-kinds';
-
-function formatCnic(digits: string) {
-  const d = digits.replace(/\D/g, '').slice(0, 13);
-  if (d.length <= 5) return d;
-  if (d.length <= 12) return `${d.slice(0, 5)}-${d.slice(5)}`;
-  return `${d.slice(0, 5)}-${d.slice(5, 12)}-${d.slice(12)}`;
-}
+import { NATIONAL_ID_CONFIGS, getNationalIdConfig } from '@/app/lib/employees/national-id';
 
 function designationLabel(d: any): string {
   return d?.title ?? d?.name ?? '';
@@ -226,19 +220,44 @@ export function EmployeeForm({
           </label>
 
           <label className="field">
-            <span>CNIC / NADRA Number</span>
-            <input
-              type="text"
-              placeholder="37405-0000000-0"
-              value={formData.cnic || ''}
-              maxLength={15}
-              inputMode="numeric"
+            <span>ID Country / Format</span>
+            <select
+              value={formData.idCountry || 'PK'}
               onChange={e => {
-                const digits = e.target.value.replace(/\D/g, '').slice(0, 13);
-                setFormData({ ...formData, cnic: formatCnic(digits) });
+                const nextCountry = e.target.value;
+                const cfg = getNationalIdConfig(nextCountry);
+                setFormData({
+                  ...formData,
+                  idCountry: nextCountry,
+                  cnic: formData.cnic ? cfg.format(formData.cnic) : '',
+                });
               }}
-            />
+            >
+              {NATIONAL_ID_CONFIGS.map(cfg => (
+                <option key={cfg.code} value={cfg.code}>{cfg.country}</option>
+              ))}
+            </select>
           </label>
+
+          {(() => {
+            const idCfg = getNationalIdConfig(formData.idCountry);
+            return (
+              <label className="field">
+                <span>{idCfg.label} *</span>
+                <input
+                  type="text"
+                  placeholder={idCfg.placeholder}
+                  value={formData.cnic || ''}
+                  maxLength={idCfg.maxLength}
+                  inputMode={idCfg.numericOnly ? 'numeric' : 'text'}
+                  onChange={e => {
+                    setFormData({ ...formData, cnic: idCfg.format(e.target.value) });
+                  }}
+                />
+                <small style={{ color: '#64748b', fontSize: 11 }}>{idCfg.hint}</small>
+              </label>
+            );
+          })()}
 
           <label className="field">
             <span>Date of Birth * (For Birthday Alerts)</span>

@@ -7,6 +7,7 @@ import { DesignationForm } from '@/app/components/modals/DesignationForm';
 import { AnnouncementForm } from '@/app/components/modals/AnnouncementForm';
 import { CompanyForm } from '@/app/components/modals/CompanyForm';
 import { Tabs } from '@/app/components/common/ui-kit';
+import { getNationalIdConfig } from '@/app/lib/employees/national-id';
 
 /** Register Employee sections (same grouping as Edit Profile). */
 const REG_STEPS = [
@@ -55,6 +56,7 @@ export function ModalDialog({
     staffId: '',
     name: '',
     fatherName: '',
+    idCountry: 'PK',
     cnic: '',
     dob: '',
     maritalStatus: 'Single',
@@ -107,7 +109,8 @@ export function ModalDialog({
       if (!String(form.staffId || '').trim()) errors.push('Employee ID');
       if (!form.name.trim()) errors.push('Full Name');
       if (!form.fatherName.trim()) errors.push('Father / Guardian Name');
-      if (form.cnic.replace(/\D/g, '').length !== 13) errors.push('CNIC / NADRA Number (must be 13 digits)');
+      const idErr = getNationalIdConfig(form.idCountry).validate(form.cnic || '');
+      if (idErr) errors.push(idErr);
       if (!form.dob.trim()) {
         errors.push('Date of Birth');
       } else {
@@ -194,6 +197,7 @@ export function ModalDialog({
         fd.append('staffId', String(empForm.staffId || '').trim());
         fd.append('name', empForm.name);
         fd.append('fatherName', empForm.fatherName);
+        fd.append('idCountry', empForm.idCountry || 'PK');
         fd.append('cnic', empForm.cnic);
         fd.append('dob', empForm.dob);
         fd.append('maritalStatus', empForm.maritalStatus);
