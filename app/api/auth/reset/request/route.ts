@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/db';
 import { users, passwordResets } from '@/db/schema';
 import { eq } from 'drizzle-orm';
+import { getRuntimeEnv } from '@/app/lib/runtime';
+import { sendCompanyEmail, type PlatformEmailEnv } from '@/app/lib/email/sender';
 
 export async function POST(req: NextRequest) {
   const db = getDb();
@@ -32,18 +34,23 @@ export async function POST(req: NextRequest) {
     createdAt: new Date(),
   });
 
+  const subject = 'Your HRM password reset code';
+  const text = `Your password reset code is: ${code}\n\nThis code expires in 15 minutes. If you did not request this, ignore this email.`;
+  const html = `<p>Your password reset code is: <strong style="font-size:18px;letter-spacing:2px">${code}</strong></p><p>This code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p>`;
+
   const relayUrl = process.env.SMTP_RELAY_URL;
   if (relayUrl) {
     try {
       await fetch(relayUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: email,
-          subject: 'Your Funtash HRM password reset code',
-          text: 'Your password reset code is: ' + code + '\n\nThis code expires in 15 minutes. If you did not request this, ignore this email.',
-        }),
+        body: JSON.stringify({ to: email, subject, text }),
       });
+    } catch {}
+  } else if (user.companyId != null) {
+    try {
+      const env = getRuntimeEnv() as unknown as PlatformEmailEnv;
+      await sendCompanyEmail(env, user.companyId, { to: [email], subject, html, text });
     } catch {}
   }
 

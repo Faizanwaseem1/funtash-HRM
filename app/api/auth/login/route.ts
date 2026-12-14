@@ -10,9 +10,10 @@ const WINDOW_MS = 15 * 60 * 1000;
 
 export async function POST(req: NextRequest) {
   const db = getDb();
-  const body = (await req.json().catch(() => ({}))) as { email?: string; password?: string };
+  const body = (await req.json().catch(() => ({}))) as { email?: string; password?: string; rememberMe?: boolean };
   const email = (body.email || '').trim().toLowerCase();
   const password = body.password || '';
+  const rememberMe = body.rememberMe !== false;
   const ip = req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || 'unknown';
 
   if (!email || !password) {
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
 
   await logAttempt(true);
 
-  const { token, csrf } = await createSession(user.id, req);
+  const { token, csrf } = await createSession(user.id, req, { rememberMe });
 
   let employee: { fullName: string; employeeCode: string; department: string | null } | null = null;
   let employeeCompanyId: number | null = null;
@@ -99,7 +100,7 @@ export async function POST(req: NextRequest) {
     companyName = cRows[0]?.name ?? null;
   }
 
-  const ttlSeconds = 7 * 24 * 60 * 60;
+  const ttlSeconds = rememberMe ? 7 * 24 * 60 * 60 : null;
   const res = NextResponse.json({
     user: {
       id: user.id,

@@ -1,0 +1,359 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { Employee } from '@/app/types/hrm';
+import { EmployeeAvatar } from '@/app/components/common/PhotoPicker';
+import { EmployeeDocuments } from './EmployeeDocuments';
+import { EmployeeAssets } from '@/app/components/inventory/EmployeeAssets';
+import { RATING_LABELS } from '@/app/lib/employees/inactivation';
+import { Icon, StatusBadge } from '@/app/components/common/ui-kit';
+import { downloadEmployeeCV, empIdOf, openDocument } from './employeeCvPdf';
+
+export function EmployeeProfileModal({
+  employee,
+  onClose,
+  flash,
+  onToggleStatus,
+  onDelete,
+  onEdit,
+  onStaffIdSaved,
+  onSetStatus,
+  statusBusy = false,
+  onAllocateInventory,
+  assetsRefreshKey = 0,
+}: {
+  employee: Employee;
+  onClose: () => void;
+  flash: (s: string) => void;
+  onToggleStatus: () => void;
+  /** Change Active / Inactive from the Profile window (inactive asks for reason + performance). */
+  onSetStatus?: (active: boolean) => void;
+  statusBusy?: boolean;
+  onDelete?: (e: Employee) => void;
+  onEdit?: (e: Employee) => void;
+  /** Kept for older callers; the Employee ID is now edited only in Edit Profile. */
+  onStaffIdSaved?: (staffId: string) => void;
+  onAllocateInventory?: () => void;
+  assetsRefreshKey?: number;
+}) {
+  const empCode = empIdOf(employee);
+  const isActive = String(employee.status || 'active').toLowerCase() !== 'inactive';
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={e => {
+        if (e.currentTarget === e.target) onClose();
+      }}
+    >
+      <div className="modal" style={{ maxWidth: '840px' }}>
+        <div className="modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <EmployeeAvatar photoUrl={employee.photoUrl} initials={employee.initials} tone={employee.tone} size={46} />
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h2 style={{ margin: 0, fontSize: '18px' }}>{(employee as any).full_name || employee.name || '—'}</h2>
+                {onSetStatus ? (
+                  <select
+                    aria-label="Employee status"
+                    className={`status-select ${String(employee.status).toLowerCase() === 'inactive' ? 'off' : 'on'}`}
+                    value={String(employee.status).toLowerCase() === 'inactive' ? 'inactive' : 'active'}
+                    disabled={statusBusy}
+                    onChange={e => onSetStatus(e.target.value === 'active')}
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                ) : (
+                  <StatusBadge status={String(employee.status)} />
+                )}
+                {empCode && <span className="soft-tag">{empCode}</span>}
+              </div>
+              <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '12px' }}>
+                {(employee as any).designation_name || employee.designation || "—"} · {employee.department} ({(employee as any).company_name || employee.company || "—"})
+              </p>
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              className="secondary-btn btn-sm"
+              onClick={() => {
+                downloadEmployeeCV(employee);
+                flash(`Profile exported for ${employee.name}${empCode ? ` (${empCode})` : ''}`);
+              }}
+            >
+              <Icon name="download" />Download profile
+            </button>
+            <button type="button" className="modal-close-btn" aria-label="Close" onClick={onClose}>
+              ×
+            </button>
+          </div>
+        </div>
+
+        <div className="modal-body">
+          <div className="profile-dossier-grid">
+            <div className="profile-dossier-card">
+              <h4>1. Personal Information</h4>
+              <div className="dossier-fields-grid">
+                <div className="dossier-field">
+                  <span className="dossier-label">Father / Guardian</span>
+                  <span className="dossier-val">{employee.fatherName}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">CNIC / NADRA ID</span>
+                  <span className="dossier-val">{employee.cnic}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Date of Birth</span>
+                  <span className="dossier-val">{employee.dob}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Marital Status</span>
+                  <span className="dossier-val">{employee.maritalStatus}</span>
+                </div>
+                <div className="dossier-field full-width">
+                  <span className="dossier-label">Residential Address</span>
+                  <span className="dossier-val">{employee.address}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="profile-dossier-card">
+              <h4>2. Contact & Communication</h4>
+              <div className="dossier-fields-grid">
+                <div className="dossier-field full-width">
+                  <span className="dossier-label">Email Address</span>
+                  <span className="dossier-val email-val">{employee.workingEmail}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Mobile Number</span>
+                  <span className="dossier-val">{employee.phone}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">WhatsApp Number</span>
+                  <span className="dossier-val">
+                    {employee.whatsapp}{' '}
+                    {employee.whatsappVerified === 'Verified' && <StatusBadge status="verified" />}
+                  </span>
+                </div>
+                <div className="dossier-field full-width">
+                  <span className="dossier-label">Microsoft Teams ID</span>
+                  <span className="dossier-val">{employee.teamsId}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="profile-dossier-card">
+              <h4>3. Employment & Education</h4>
+              <div className="dossier-fields-grid">
+                <div className="dossier-field">
+                  <span className="dossier-label">Employee ID</span>
+                  <span className="dossier-val">{empCode || <span style={{ color: '#94a3b8' }}>Not set</span>}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Company / Organization</span>
+                  <span className="dossier-val">{(employee as any).company_name || employee.company || "—"}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Department</span>
+                  <span className="dossier-val">{employee.department}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Designation</span>
+                  <span className="dossier-val">{(employee as any).designation_name || employee.designation || "—"}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Category</span>
+                  <span className="dossier-val">{employee.category}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Joining Date</span>
+                  <span className="dossier-val">{employee.joined}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Highest Degree</span>
+                  <span className="dossier-val">{employee.highestDegree}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="profile-dossier-card">
+              <h4>4. Emergency Contact</h4>
+              <div className="dossier-fields-grid">
+                <div className="dossier-field">
+                  <span className="dossier-label">Contact Person</span>
+                  <span className="dossier-val">{(employee as any).emergency_name || employee.emergencyContact?.name || "—"}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Relationship</span>
+                  <span className="dossier-val">{(employee as any).emergency_relation || employee.emergencyContact?.relation || "—"}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Emergency Phone</span>
+                  <span className="dossier-val">{(employee as any).emergency_phone || employee.emergencyContact?.phone || "—"}</span>
+                </div>
+                <div className="dossier-field">
+                  <span className="dossier-label">Emergency WhatsApp</span>
+                  <span className="dossier-val">
+                    {(employee as any).emergency_whatsapp || employee.emergencyContact?.whatsapp || (employee as any).emergency_phone || employee.emergencyContact?.phone || "—"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ marginTop: '16px' }}>
+            <h4
+              style={{
+                margin: '0 0 10px',
+                fontSize: '13px',
+                color: '#0f172a',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '.05em',
+              }}
+            >
+              5. Documents
+            </h4>
+
+            <EmployeeDocuments employeeId={Number((employee as any).id)} />
+          </div>
+
+          <div style={{ marginTop: '16px' }}>
+            <h4
+              style={{
+                margin: '0 0 10px',
+                fontSize: '13px',
+                color: '#0f172a',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '.05em',
+              }}
+            >
+              6. Assets
+            </h4>
+            <EmployeeAssets
+              employeeId={Number((employee as any).id)}
+              editable
+              refreshKey={assetsRefreshKey}
+              flash={flash}
+              onChanged={() => {
+                window.dispatchEvent(new Event('hrm:inventory-changed'));
+              }}
+            />
+          </div>
+
+          <StatusHistory employeeId={Number((employee as any).id)} />
+        </div>
+
+        <div className="modal-footer" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            {onEdit && (
+              <button type="button" className="primary-btn" onClick={() => onEdit(employee)}>
+                <Icon name="edit" />Edit profile
+              </button>
+            )}
+            {onAllocateInventory && isActive && (
+              <button type="button" className="secondary-btn" onClick={onAllocateInventory}>
+                Allocate inventory
+              </button>
+            )}
+            {onDelete && (
+              <button type="button" className="danger-btn outline" onClick={() => onDelete(employee)}>
+                <Icon name="trash" />Delete
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              className="channel-action-btn whatsapp"
+              onClick={() => {
+                const raw = (employee.whatsapp || employee.phone || '').replace(/\D/g, '');
+                if (!raw) {
+                  flash('No WhatsApp number on file for this employee.');
+                  return;
+                }
+                let intl = raw;
+                if (intl.startsWith('00')) intl = intl.slice(2);
+                if (intl.startsWith('0')) intl = '92' + intl.slice(1);
+                if (!intl.startsWith('92')) intl = '92' + intl;
+                window.open(`https://api.whatsapp.com/send?phone=${intl}`, '_blank');
+              }}
+            >
+              <Icon name="phone" />WhatsApp
+            </button>
+            <button
+              type="button"
+              className="channel-action-btn email"
+              onClick={() => {
+                if (!employee.workingEmail) {
+                  flash('No email address on file for this employee.');
+                  return;
+                }
+                window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(employee.workingEmail)}`, '_blank');
+              }}
+            >
+              <Icon name="mail" />Email
+            </button>
+            <button type="button" className="secondary-btn" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const sectionTitle: React.CSSProperties = {
+  margin: '0 0 10px', fontSize: '13px', color: '#0f172a', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em',
+};
+
+/** Active / inactive history with reason and performance (Profile window). */
+function StatusHistory({ employeeId }: { employeeId: number }) {
+  type H = { id: number; status: string; reason: string; lastWorkingDay: string | null; rating: number | null; notes: string; by: string; at: number };
+  const [rows, setRows] = useState<H[] | null>(null);
+  useEffect(() => {
+    fetch(`/api/employees/status-history?employeeId=${employeeId}`, { cache: 'no-store' })
+      .then(r => (r.ok ? (r.json() as Promise<{ history?: H[] }>) : { history: [] }))
+      .then(d => setRows(d.history || []))
+      .catch(() => setRows([]));
+  }, [employeeId]);
+  if (!rows || rows.length === 0) return null;
+  return (
+    <div style={{ marginTop: '18px' }}>
+      <h4 style={sectionTitle}>6. Status history</h4>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {rows.map(h => {
+          const inactive = h.status === 'inactive';
+          return (
+            <div key={h.id} style={{ border: `1px solid ${inactive ? '#fecaca' : '#bbf7d0'}`, background: inactive ? '#fef2f2' : '#f0fdf4', borderRadius: 10, padding: '10px 12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <strong style={{ fontSize: 13, color: inactive ? '#b91c1c' : '#15803d' }}>
+                  {inactive ? 'Marked inactive' : 'Marked active'} · {h.reason}
+                </strong>
+                <small style={{ color: '#64748b' }}>
+                  {new Date(h.at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Karachi' })}
+                  {h.by ? ` · ${h.by}` : ''}
+                </small>
+              </div>
+              {inactive && (
+                <div style={{ marginTop: 6, fontSize: 12.5, color: '#334155', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span>
+                    {h.lastWorkingDay ? <>Last working day <b>{h.lastWorkingDay}</b> · </> : null}
+                    Performance{' '}
+                    <span style={{ color: '#f59e0b', letterSpacing: 1 }}>{'★'.repeat(h.rating || 0)}</span>
+                    <span style={{ color: '#e2e8f0', letterSpacing: 1 }}>{'★'.repeat(5 - (h.rating || 0))}</span>{' '}
+                    <b>{h.rating ? RATING_LABELS[h.rating] : '—'}</b>
+                  </span>
+                  {h.notes && <span style={{ whiteSpace: 'pre-wrap' }}>{h.notes}</span>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

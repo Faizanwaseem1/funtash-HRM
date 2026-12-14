@@ -13,122 +13,14 @@ import { docKindInfo, type EmployeeDoc } from '@/app/lib/employees/document-kind
 import { EmployeeLoans } from '@/app/components/employees/EmployeeLoans';
 import { EmployeeAssets } from '@/app/components/inventory/EmployeeAssets';
 
-type PersonalLeave = {
-  id: number;
-  leaveType: string;
-  startsOn: string;
-  endsOn: string;
-  reason: string;
-  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
-  appliedAt: string;
-  isHalfDay?: boolean;
-  halfDaySession?: string | null;
-  totalDays?: number | null;
-  paidDays?: number;
-  unpaidDays?: number;
-  isPaid?: boolean | null;
-};
-
-type CalendarDay = {
-  dayNumber: number;
-  dateStr: string;
-  dayName: string;
-  checkIn?: string;
-  checkOut?: string;
-  status: 'Present' | 'Late' | 'Half-Day' | 'Incomplete' | 'Leave' | 'Absent' | 'Holiday' | 'Weekend' | 'Upcoming' | 'Future';
-  lateMinutes?: number;
-  overtime?: string;
-  isHoliday?: boolean;
-  holidayName?: string;
-  isWeekend?: boolean;
-};
-
-type PersonalPayslip = {
-  id: number;
-  month: string;
-  basicSalary: number;
-  accommodation: number;
-  medicalAllowance: number;
-  bonus: number;
-  bonusReason?: string | null;
-  compensation: number;
-  compensationReason: string | null;
-  configuredAllowances: number;
-  configuredDeductions: number;
-  taxDeduction: number;
-  adjustmentReason: string | null;
-  overtimeHours: string;
-  overtimePay: number;
-  providentFund: number;
-  lateDeductions: number;
-  absenceDeduction: number;
-  halfDayDeduction: number;
-  unpaidLeaveDeduction: number;
-  notJoinedDeduction: number;
-  leaveDeduction: number;
-  paidLeaveDays: number;
-  unpaidLeaveDays: number;
-  attendanceDeduction: number;
-  /** Loan installments taken this month. */
-  loanDeduction: number;
-  loanDetails: { reason: string; amount: number; total: number; remaining: number }[];
-  attendanceSummary: string;
-  attendanceDetails: { date: string; status: string; deductionAmount: number; deductionReason: string }[];
-  attendanceSnapshotAvailable: boolean;
-  designation: string;
-  joinedAt: string;
-  grossSalary: number;
-  netSalary: number;
-  paymentDate: string;
-  status: 'Processed' | 'Processing' | 'Draft';
-  companyName?: string;
-  companyLogoUrl?: string | null;
-  companyAddress?: string;
-  companyWebsite?: string;
-};
-
-const employeeNav = [
-  { key: 'Overview', label: 'Overview', icon: '⌂' },
-  { key: 'Attendance', label: 'Attendance', icon: '◷' },
-  { key: 'Leaves', label: 'Leave & Quota', icon: '◇' },
-  { key: 'Payroll', label: 'Salary & Slips', icon: '▣' },
-  { key: 'Documents', label: 'My Documents', icon: '🗂' },
-  { key: 'Loans', label: 'My Loans', icon: '💳' },
-  { key: 'Assets', label: 'My Assets', icon: '⧉' },
-  { key: 'Meetings', label: 'Video Meetings', icon: '📹' },
-  { key: 'Notices', label: 'Announcements', icon: '◫' },
-].filter(n => n.key !== 'Meetings' || FEATURES.videoMeetings);
-
-const monthsList = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
-];
-
-function getAmountInWords(amount: number): string {
-  if (!amount || amount <= 0) return 'Pakistani Rupee Zero Only';
-  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-
-  const convertThreeDigits = (n: number): string => {
-    if (n === 0) return '';
-    if (n < 20) return ones[n] + ' ';
-    if (n < 100) return tens[Math.floor(n / 10)] + (n % 10 ? '-' + ones[n % 10] : '') + ' ';
-    return ones[Math.floor(n / 100)] + ' Hundred ' + (n % 100 ? convertThreeDigits(n % 100) : '');
-  };
-
-  const crore = Math.floor(amount / 10000000);
-  const lakh = Math.floor((amount % 10000000) / 100000);
-  const thousand = Math.floor((amount % 100000) / 1000);
-  const remainder = Math.floor(amount % 1000);
-
-  let str = '';
-  if (crore > 0) str += convertThreeDigits(crore) + 'Crore ';
-  if (lakh > 0) str += convertThreeDigits(lakh) + 'Lakh ';
-  if (thousand > 0) str += convertThreeDigits(thousand) + 'Thousand ';
-  if (remainder > 0) str += convertThreeDigits(remainder);
-
-  return `Pakistani Rupee ${str.trim()} Only`;
-}
+import { getAmountInWords } from '@/app/components/payroll/payrollTypes';
+import {
+  employeeNav,
+  monthsList,
+  type CalendarDay,
+  type PersonalLeave,
+  type PersonalPayslip,
+} from './portalTypes';
 
 export function EmployeePortal({
   session,
@@ -3183,4 +3075,5 @@ export function EmployeePortal({
     </main>
   );
 }
+
 

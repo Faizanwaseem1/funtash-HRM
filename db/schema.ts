@@ -86,6 +86,7 @@ export const employees = mysqlTable('employees', {
   cnicDoc: varchar('cnic_doc', { length: 255 }),
   educationDoc: varchar('education_doc', { length: 255 }),
   experienceDoc: varchar('experience_doc', { length: 255 }),
+  staffId: varchar('staff_id', { length: 64 }),
 }, (t) => [
   uniqueIndex('idx_employees_code').on(t.employeeCode),
   uniqueIndex('idx_employees_biometric_code').on(t.biometricCode),
@@ -104,6 +105,8 @@ export const employeeDocuments = mysqlTable('employee_documents', {
   fileName: varchar('file_name', { length: 255 }).notNull(),
   verifiedAt: epochMs('verified_at'),
   expiresOn: varchar('expires_on', { length: 32 }),
+  visibleToEmployee: boolean('visible_to_employee').notNull().default(false),
+  uploadedAt: epochMs('uploaded_at'),
 }, (t) => [
   index('idx_documents_employee').on(t.employeeId),
   index('idx_documents_expiry').on(t.expiresOn),
@@ -224,6 +227,8 @@ export const salaryRecords = mysqlTable('salary_records', {
   halfDayDeduction: double('half_day_deduction'),
   absentDeduction: double('absent_deduction'),
   breakdown: longtext('breakdown'),
+  loanDeduction: double('loan_deduction').notNull().default(0),
+  supportAmount: double('support_amount').notNull().default(0),
 }, (t) => [
   uniqueIndex('idx_salary_employee_month').on(t.employeeId, t.payrollMonth),
   index('idx_salary_month_status').on(t.payrollMonth, t.status),
@@ -376,6 +381,7 @@ export const communicationBroadcasts = mysqlTable('communication_broadcasts', {
   idempotencyKey: varchar('idempotency_key', { length: 191 }).notNull(),
   createdAt: epochMs('created_at').notNull(),
   completedAt: epochMs('completed_at'),
+  companyId: int('company_id'),
 }, (t) => [
   uniqueIndex('idx_communication_broadcast_idempotency').on(t.idempotencyKey),
   index('idx_communication_broadcast_created').on(t.createdAt),
@@ -499,6 +505,7 @@ export const users = mysqlTable('users', {
   updatedAt: epochMs('updated_at').notNull(),
   displayName: varchar('display_name', { length: 191 }),
   designation: varchar('designation', { length: 191 }),
+  accessRoleId: int('access_role_id'),
 }, (t) => [
   uniqueIndex('idx_users_email').on(t.email),
   index('idx_users_employee').on(t.employeeId),
@@ -654,6 +661,7 @@ export const eodReportSettings = mysqlTable('eod_report_settings', {
   companyId: int('company_id').primaryKey().references(() => companies.id),
   enabled: boolean('enabled').notNull().default(false),
   sendTime: varchar('send_time', { length: 16 }).notNull().default('19:00'),
+  sendTime2: varchar('send_time_2', { length: 16 }),
   timezone: varchar('timezone', { length: 64 }).notNull().default('Asia/Karachi'),
   recipients: varchar('recipients', { length: 2048 }).notNull().default('[]'),
   sendOnNonWorkingDays: boolean('send_on_non_working_days').notNull().default(false),

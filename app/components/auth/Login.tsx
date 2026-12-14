@@ -6,13 +6,24 @@ import { sessionFromAuth, type AuthPayload, type UserSession } from '@/app/lib/a
 
 export type { UserSession };
 
+type AuthMode = 'login' | 'forgot-request' | 'forgot-verify';
+
 export function Login({ onLogin }: { onLogin: (session: UserSession) => void }) {
+  const [mode, setMode] = useState<AuthMode>('login');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
+
   // Primary company name + logo for the header ("<Company> HRM Portal").
   const [brand, setBrand] = useState<{ name: string; logoUrl: string | null }>({ name: '', logoUrl: null });
   useEffect(() => {
@@ -22,9 +33,16 @@ export function Login({ onLogin }: { onLogin: (session: UserSession) => void }) 
       .catch(() => {});
   }, []);
 
+  const switchMode = (next: AuthMode, keepNotice = false) => {
+    setError('');
+    if (!keepNotice) setNotice('');
+    setMode(next);
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    setNotice('');
     if (!identifier.trim() || !password) {
       setError('Please enter your work email and password');
       return;
@@ -34,7 +52,7 @@ export function Login({ onLogin }: { onLogin: (session: UserSession) => void }) 
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: identifier.trim(), password }),
+        body: JSON.stringify({ email: identifier.trim(), password, rememberMe }),
       });
       const data = (await res.json()) as AuthPayload & { error?: string };
       if (!res.ok) {
@@ -49,6 +67,101 @@ export function Login({ onLogin }: { onLogin: (session: UserSession) => void }) 
       setLoading(false);
     }
   };
+
+  const handleResetRequest = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    const email = identifier.trim();
+    if (!email) {
+      setError('Please enter your work email');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/reset/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      if (!res.ok) {
+        setError(data.error || 'Could not send reset code. Please try again.');
+        setLoading(false);
+        return;
+      }
+      setNotice(data.message || 'If that email is registered, a 6-digit code has been sent.');
+      setResetCode('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setLoading(false);
+      switchMode('forgot-verify', true);
+    } catch {
+      setError('Network error. Please try again.');
+      setLoading(false);
+    }
+  };
+
+  const handleResetVerify = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    if (!identifier.trim() || !resetCode.trim() || !newPassword) {
+      setError('Please complete all fields');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('New password and confirmation do not match');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/reset/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: identifier.trim(),
+          code: resetCode.trim(),
+          newPassword,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      if (!res.ok) {
+        setError(data.error || 'Could not reset password. Please check your code.');
+        setLoading(false);
+        return;
+      }
+      setPassword('');
+      setResetCode('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setLoading(false);
+      setNotice(data.message || 'Password updated. Please sign in.');
+      switchMode('login', true);
+    } catch {
+      setError('Network error. Please try again.');
+      setLoading(false);
+    }
+  };
+
+  const title =
+    mode === 'login'
+      ? `${brandShortName(brand.name)} HRM Portal`
+      : mode === 'forgot-request'
+        ? 'Reset Password'
+        : 'Enter Reset Code';
+
+  const subtitle =
+    mode === 'login'
+      ? 'Sign in to access your enterprise workspace'
+      : mode === 'forgot-request'
+        ? 'Enter your work email to receive a 6-digit verification code'
+        : 'Enter the 6-digit code sent to your email and choose a new password';
+
+  const eyeIcon = (visible: boolean) =>
+    visible
+      ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" /><line x1="2" y1="2" x2="22" y2="22" /></svg>
+      : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>;
 
   return (
     <div className="modern-auth-viewport">
@@ -72,10 +185,14 @@ export function Login({ onLogin }: { onLogin: (session: UserSession) => void }) 
         .auth-meta-row{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:#94a3b8;margin-bottom:24px}
         .auth-remember{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
         .auth-remember input{accent-color:#2563eb;cursor:pointer;width:15px;height:15px}
+        .auth-link-btn{background:transparent;border:none;color:#60a5fa;font-size:12.5px;font-weight:500;cursor:pointer;padding:0}
+        .auth-link-btn:hover{color:#93c5fd;text-decoration:underline}
         .auth-submit-button{width:100%;padding:14px;background:linear-gradient(135deg,#2563eb 0%,#1d4ed8 100%);border:1px solid rgba(255,255,255,0.12);border-radius:12px;color:#fff;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 4px 18px rgba(37,99,235,0.35);display:flex;align-items:center;justify-content:center;gap:8px}
         .auth-submit-button:hover:not(:disabled){background:linear-gradient(135deg,#3b82f6 0%,#2563eb 100%)}
         .auth-submit-button:disabled{opacity:.65;cursor:not-allowed}
-        .auth-error-badge{width:100%;padding:10px 14px;border-radius:8px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);color:#fca5a5;font-size:12.5px;margin-bottom:18px;text-align:center}
+        .auth-error-badge{width:100%;padding:10px 14px;border-radius:8px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);color:#fca5a5;font-size:12.5px;margin-bottom:18px;text-align:center;box-sizing:border-box}
+        .auth-notice-badge{width:100%;padding:10px 14px;border-radius:8px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.3);color:#86efac;font-size:12.5px;margin-bottom:18px;text-align:center;box-sizing:border-box}
+        .auth-secondary-row{display:flex;justify-content:space-between;align-items:center;margin-top:16px}
         .auth-trust-footer{margin-top:26px;padding-top:18px;border-top:1px solid rgba(255,255,255,0.06);display:flex;justify-content:center;align-items:center;gap:16px;font-size:11.5px;color:#64748b}
         .auth-trust-badge{display:flex;align-items:center;gap:5px}
       `}</style>
@@ -85,45 +202,160 @@ export function Login({ onLogin }: { onLogin: (session: UserSession) => void }) 
           <div className="auth-brand-logo">
             <img src={brand.logoUrl || '/funtash-logo.png'} alt={`${brandShortName(brand.name)} logo`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
           </div>
-          <h1 className="auth-title">{brandShortName(brand.name)} HRM Portal</h1>
-          <p className="auth-subtitle">Sign in to access your enterprise workspace</p>
+          <h1 className="auth-title">{title}</h1>
+          <p className="auth-subtitle">{subtitle}</p>
         </div>
+
         {error && <div className="auth-error-badge">{error}</div>}
-        <form onSubmit={handleSubmit}>
-          <div className="auth-field">
-            <label className="auth-label">Work Email</label>
-            <div className="auth-input-wrapper">
-              <span className="auth-input-icon">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></svg>
-              </span>
-              <input required type="email" className="auth-input" value={identifier} onChange={e => setIdentifier(e.target.value)} placeholder="name@company.com" autoComplete="username" />
+        {notice && <div className="auth-notice-badge">{notice}</div>}
+
+        {mode === 'login' && (
+          <form onSubmit={handleSubmit}>
+            <div className="auth-field">
+              <label className="auth-label">Work Email</label>
+              <div className="auth-input-wrapper">
+                <span className="auth-input-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></svg>
+                </span>
+                <input required type="email" className="auth-input" value={identifier} onChange={e => setIdentifier(e.target.value)} placeholder="name@company.com" autoComplete="username" />
+              </div>
             </div>
-          </div>
-          <div className="auth-field">
-            <label className="auth-label">Password</label>
-            <div className="auth-input-wrapper">
-              <span className="auth-input-icon">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-              </span>
-              <input required type={showPassword ? 'text' : 'password'} className="auth-input" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••••••" autoComplete="current-password" />
-              <button type="button" className="auth-eye-btn" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'}>
-                {showPassword
-                  ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" /><line x1="2" y1="2" x2="22" y2="22" /></svg>
-                  : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>}
+            <div className="auth-field">
+              <label className="auth-label">Password</label>
+              <div className="auth-input-wrapper">
+                <span className="auth-input-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                </span>
+                <input required type={showPassword ? 'text' : 'password'} className="auth-input" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••••••" autoComplete="current-password" />
+                <button type="button" className="auth-eye-btn" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'}>
+                  {eyeIcon(showPassword)}
+                </button>
+              </div>
+            </div>
+            <div className="auth-meta-row">
+              <label className="auth-remember">
+                <input type="checkbox" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} />
+                <span>Remember me</span>
+              </label>
+              <button type="button" className="auth-link-btn" onClick={() => switchMode('forgot-request')}>
+                Forgot password?
               </button>
             </div>
-          </div>
-          <div className="auth-meta-row">
-            <label className="auth-remember">
-              <input type="checkbox" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} />
-              <span>Remember me</span>
-            </label>
-          </div>
-          <button type="submit" className="auth-submit-button" disabled={loading}>
-            <span>{loading ? 'Authenticating…' : 'Sign In to Portal'}</span>
-            {!loading && <span>→</span>}
-          </button>
-        </form>
+            <button type="submit" className="auth-submit-button" disabled={loading}>
+              <span>{loading ? 'Authenticating…' : 'Sign In to Portal'}</span>
+              {!loading && <span>→</span>}
+            </button>
+          </form>
+        )}
+
+        {mode === 'forgot-request' && (
+          <form onSubmit={handleResetRequest}>
+            <div className="auth-field">
+              <label className="auth-label">Work Email</label>
+              <div className="auth-input-wrapper">
+                <span className="auth-input-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></svg>
+                </span>
+                <input required type="email" className="auth-input" value={identifier} onChange={e => setIdentifier(e.target.value)} placeholder="name@company.com" autoComplete="email" />
+              </div>
+            </div>
+            <button type="submit" className="auth-submit-button" disabled={loading}>
+              <span>{loading ? 'Sending Code…' : 'Send Reset Code'}</span>
+              {!loading && <span>→</span>}
+            </button>
+            <div className="auth-secondary-row">
+              <button type="button" className="auth-link-btn" onClick={() => switchMode('login')}>
+                ← Back to sign in
+              </button>
+              <button type="button" className="auth-link-btn" onClick={() => switchMode('forgot-verify')}>
+                Already have a code?
+              </button>
+            </div>
+          </form>
+        )}
+
+        {mode === 'forgot-verify' && (
+          <form onSubmit={handleResetVerify}>
+            <div className="auth-field">
+              <label className="auth-label">Work Email</label>
+              <div className="auth-input-wrapper">
+                <span className="auth-input-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></svg>
+                </span>
+                <input required type="email" className="auth-input" value={identifier} onChange={e => setIdentifier(e.target.value)} placeholder="name@company.com" autoComplete="email" />
+              </div>
+            </div>
+            <div className="auth-field">
+              <label className="auth-label">6-Digit Reset Code</label>
+              <div className="auth-input-wrapper">
+                <span className="auth-input-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" /></svg>
+                </span>
+                <input
+                  required
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  className="auth-input"
+                  value={resetCode}
+                  onChange={e => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="123456"
+                  autoComplete="one-time-code"
+                />
+              </div>
+            </div>
+            <div className="auth-field">
+              <label className="auth-label">New Password</label>
+              <div className="auth-input-wrapper">
+                <span className="auth-input-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                </span>
+                <input
+                  required
+                  type={showNewPassword ? 'text' : 'password'}
+                  className="auth-input"
+                  value={newPassword}
+                  onChange={e => setNewPassword(e.target.value)}
+                  placeholder="At least 8 characters"
+                  autoComplete="new-password"
+                />
+                <button type="button" className="auth-eye-btn" onClick={() => setShowNewPassword(!showNewPassword)} aria-label={showNewPassword ? 'Hide password' : 'Show password'}>
+                  {eyeIcon(showNewPassword)}
+                </button>
+              </div>
+            </div>
+            <div className="auth-field">
+              <label className="auth-label">Confirm New Password</label>
+              <div className="auth-input-wrapper">
+                <span className="auth-input-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                </span>
+                <input
+                  required
+                  type={showNewPassword ? 'text' : 'password'}
+                  className="auth-input"
+                  value={confirmPassword}
+                  onChange={e => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  autoComplete="new-password"
+                />
+              </div>
+            </div>
+            <button type="submit" className="auth-submit-button" disabled={loading}>
+              <span>{loading ? 'Updating Password…' : 'Update Password'}</span>
+              {!loading && <span>→</span>}
+            </button>
+            <div className="auth-secondary-row">
+              <button type="button" className="auth-link-btn" onClick={() => switchMode('login')}>
+                ← Back to sign in
+              </button>
+              <button type="button" className="auth-link-btn" onClick={() => switchMode('forgot-request')}>
+                Resend code
+              </button>
+            </div>
+          </form>
+        )}
+
         <div className="auth-trust-footer">
           <div className="auth-trust-badge">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>

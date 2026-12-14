@@ -31,34 +31,13 @@ import { ActivityLog } from '@/app/components/companies/ActivityLog';
 import { Inventory } from '@/app/components/inventory/Inventory';
 import { DeviceFilter, useDeviceFilter } from '@/app/components/common/DeviceFilter';
 import { sessionFromAuth, roleLabel, type AuthPayload } from '@/app/lib/auth/session-client';
+import { SidebarAvatar } from '@/app/components/layout/SidebarAvatar';
+import { AdminProfileModal } from '@/app/components/layout/AdminProfileModal';
 
 // Pages where the top-bar device filter is active. Other pages (no device data) show it greyed out.
 const DEVICE_FILTER_PAGES = ['Overview', 'Employees', 'Attendance', 'Payroll', 'Biometric Devices'];
 
 type CompanyLite = { id?: number; name: string; logoUrl?: string | null; isPrimary?: boolean; address?: string | null };
-
-const initialsOf = (s: string) =>
-  (s || '?').split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase() || '?';
-
-/** Round avatar: the company's logo if it has one, else the person's initials. */
-function Avatar({ name, logoUrl, size }: { name: string; logoUrl?: string | null; size: number }) {
-  const base = {
-    width: size, height: size, borderRadius: '50%', flexShrink: 0, display: 'flex',
-    alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' as const,
-  };
-  if (logoUrl) {
-    return (
-      <div style={{ ...base, background: '#fff', padding: 4, border: '2px solid #38bdf8', boxShadow: '0 2px 8px rgba(56,189,248,.35)' }}>
-        <img src={logoUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: '50%' }} />
-      </div>
-    );
-  }
-  return (
-    <div style={{ ...base, background: 'linear-gradient(135deg,#2563eb,#38bdf8)', color: '#fff', fontWeight: 800, fontSize: size * 0.36, boxShadow: '0 2px 8px rgba(37,99,235,.35)' }}>
-      {initialsOf(name)}
-    </div>
-  );
-}
 
 export default function Home() {
   const [session, setSession] = useState<UserSession | null>(null);
@@ -572,7 +551,7 @@ export default function Home() {
               onClick={() => setAdminProfileDropdownOpen(!adminProfileDropdownOpen)}
               title={`${session.name} · ${session.email}`}
             >
-              <Avatar name={session.name} logoUrl={myCompany?.logoUrl} size={36} />
+              <SidebarAvatar name={session.name} logoUrl={myCompany?.logoUrl} size={36} />
               <div>
                 <strong style={{ display: 'block', fontSize: '13.5px', color: '#0f172a' }}>{session.name}</strong>
                 <small style={{ fontSize: '11px', color: '#64748b', display: 'block', marginTop: '1px' }}>
@@ -723,94 +702,23 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Admin Profile Modal — all values from the login record */}
-      {adminProfileModalOpen && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={e => {
-            if (e.currentTarget === e.target) setAdminProfileModalOpen(false);
-          }}
-        >
-          <div className="modal" style={{ maxWidth: '520px' }}>
-            <div className="modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-                <Avatar name={session.name} logoUrl={myCompany?.logoUrl} size={42} />
-                <div style={{ minWidth: 0 }}>
-                  <p className="eyebrow">{isSuper ? 'SUPER ADMINISTRATOR' : (session.accessRoleName || 'Company admin').toUpperCase()}</p>
-                  <h2 style={{ margin: 0, wordBreak: 'break-word' }}>{session.name}</h2>
-                  <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748b' }}>
-                    {designationLabel} · {companyLabel}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="modal-close-btn"
-                onClick={() => setAdminProfileModalOpen(false)}
-              >
-                ×
-              </button>
-            </div>
-
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div style={card}>
-                  <span style={cardLabel}>Designation</span>
-                  <span style={cardValue}>{designationLabel}</span>
-                </div>
-                <div style={card}>
-                  <span style={cardLabel}>Login email</span>
-                  <span style={cardValue}>{session.email}</span>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: myCompany?.address ? '1fr 1fr' : '1fr', gap: '10px' }}>
-                <div style={card}>
-                  <span style={cardLabel}>Assigned organization</span>
-                  <span style={cardValue}>{companyLabel}</span>
-                </div>
-                {myCompany?.address && (
-                  <div style={card}>
-                    <span style={cardLabel}>Company address</span>
-                    <span style={cardValue}>{myCompany.address}</span>
-                  </div>
-                )}
-              </div>
-
-              <div style={card}>
-                <span style={{ ...cardLabel, fontWeight: 600 }}>Access level</span>
-                <span style={{ ...cardValue, fontSize: '12.5px' }}>{accessLabel}</span>
-              </div>
-
-              <p style={{ margin: 0, fontSize: '11.5px', color: '#64748b' }}>
-                Name, designation, company and role are set by the super admin on the Users &amp; Access page.
-              </p>
-            </div>
-
-            <div className="modal-footer">
-              {isSuper && (
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => {
-                    setAdminProfileModalOpen(false);
-                    navigate('Users & Access');
-                  }}
-                >
-                  Edit in Users &amp; Access
-                </button>
-              )}
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => setAdminProfileModalOpen(false)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AdminProfileModal
+        open={adminProfileModalOpen}
+        onClose={() => setAdminProfileModalOpen(false)}
+        name={session.name}
+        email={session.email}
+        logoUrl={myCompany?.logoUrl}
+        isSuper={isSuper}
+        accessRoleName={session.accessRoleName}
+        designationLabel={designationLabel}
+        companyLabel={companyLabel}
+        companyAddress={myCompany?.address}
+        accessLabel={accessLabel}
+        cardStyle={card}
+        cardLabelStyle={cardLabel}
+        cardValueStyle={cardValue}
+        onNavigateUsersAccess={() => navigate('Users & Access')}
+      />
 
       {modal && (
         <ModalDialog
