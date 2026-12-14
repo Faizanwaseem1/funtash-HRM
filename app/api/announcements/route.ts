@@ -144,7 +144,7 @@ function shape(row: Row, user: AuthUser, myCompany: number | null) {
 }
 
 const SELECT = `SELECT a.*, c.name AS company_name,
-       (SELECT json_group_array(r.employee_id) FROM announcement_recipients r WHERE r.announcement_id = a.id) AS target_ids
+       (SELECT CONCAT('[', COALESCE(GROUP_CONCAT(r.employee_id), ''), ']') FROM announcement_recipients r WHERE r.announcement_id = a.id) AS target_ids
   FROM announcements a LEFT JOIN companies c ON c.id = a.company_id`;
 
 async function loadOne(id: number): Promise<Row | null> {
@@ -160,7 +160,7 @@ async function resolveRecipients(targetType: string, companyId: number | null, a
     where.push('e.company_id = ?');
     params.push(companyId);
   }
-  if (targetType === 'employees') {
+  if (targetType === 'employees' || targetType === 'department' || targetType === 'branch') {
     if (!announcementId) return [];
     where.push('e.id IN (SELECT employee_id FROM announcement_recipients WHERE announcement_id = ?)');
     params.push(announcementId);
@@ -280,9 +280,25 @@ export async function GET(request: Request) {
       if (!isAdmin(user)) return bad('Only admins can choose recipients.', 403);
       const requested = numId(url.searchParams.get('companyId'));
       const companyId = user.role === 'super_admin' ? requested : myCompany;
-      if (!companyId) return json({ employees: [] });
-      const list = await resolveRecipients('company', companyId, null);
-      return json({ employees: list.map(r => ({ id: r.id, name: r.name, code: r.code, hasEmail: Boolean(r.email) })) });
+      if (!companyId) return json({ employees: [], departments: [], branches: [] });
+      const [list, deptRows, branchRows] = await Promise.all([
+        resolveRecipients('company', companyId, null),
+        runtime.DB.prepare(
+          `SELECT DISTINCT TRIM(department) AS name FROM employees
+           WHERE company_id = ? AND lower(status) = 'active' AND department IS NOT NULL AND TRIM(department) != ''
+           ORDER BY name ASC`,
+        ).bind(companyId).all<{ name: string }>(),
+        runtime.DB.prepare(
+          `SELECT DISTINCT TRIM(branch) AS name FROM employees
+           WHERE company_id = ? AND lower(status) = 'active' AND branch IS NOT NULL AND TRIM(branch) != ''
+           ORDER BY name ASC`,
+        ).bind(companyId).all<{ name: string }>(),
+      ]);
+      return json({
+        employees: list.map(r => ({ id: r.id, name: r.name, code: r.code, hasEmail: Boolean(r.email) })),
+        departments: (deptRows.results || []).map(r => r.name),
+        branches: (branchRows.results || []).map(r => r.name),
+      });
     }
 
     if (view === 'deliveries') {
@@ -312,7 +328,7 @@ export async function GET(request: Request) {
     } else {
       sql += ` WHERE (a.target_type = 'all_companies'
                 OR (a.target_type = 'company' AND a.company_id = ?)
-                OR (a.target_type = 'employees' AND a.company_id = ?
+                OR (a.target_type IN ('employees', 'department', 'branch') AND a.company_id = ?
                     AND EXISTS (SELECT 1 FROM announcement_recipients r WHERE r.announcement_id = a.id AND r.employee_id = ?)))`;
       params.push(myCompany ?? -1, myCompany ?? -1, user.employeeId ?? -1);
     }
@@ -348,7 +364,9 @@ export async function POST(request: Request) {
   if (!title || !text) return bad('Title and message are required.');
   const category = CATEGORIES.includes(String(body.category)) ? String(body.category) : 'General';
 
-  let targetType = ['all_companies', 'company', 'employees'].includes(String(body.targetType)) ? String(body.targetType) : 'company';
+  let targetType = ['all_companies', 'company', 'department', 'branch', 'employees'].includes(String(body.targetType))
+    ? String(body.targetType)
+    : 'company';
   let companyId: number | null = numId(body.companyId) || null;
   if (user.role !== 'super_admin') {
     if (targetType === 'all_companies') targetType = 'company';
@@ -363,6 +381,8 @@ export async function POST(request: Request) {
   }
 
   let employeeIds: number[] = [];
+  const targetDepartment = String(body.department || '').trim();
+  const targetBranch = String(body.branch || '').trim();
   if (targetType === 'employees') {
     const wanted = parseIds(body.employeeIds);
     if (!wanted.length) return bad('Please select at least one employee.');
@@ -372,6 +392,20 @@ export async function POST(request: Request) {
     ).bind(companyId, ...wanted).all<{ id: number }>();
     employeeIds = (ok.results || []).map(r => Number(r.id));
     if (!employeeIds.length) return bad('None of the selected employees are active in this company.');
+  } else if (targetType === 'department') {
+    if (!targetDepartment) return bad('Please select a department.');
+    const ok = await runtime.DB.prepare(
+      `SELECT id FROM employees WHERE company_id = ? AND lower(status) = 'active' AND lower(TRIM(department)) = lower(?)`,
+    ).bind(companyId, targetDepartment).all<{ id: number }>();
+    employeeIds = (ok.results || []).map(r => Number(r.id));
+    if (!employeeIds.length) return bad(`No active employees found in department "${targetDepartment}".`);
+  } else if (targetType === 'branch') {
+    if (!targetBranch) return bad('Please select a branch.');
+    const ok = await runtime.DB.prepare(
+      `SELECT id FROM employees WHERE company_id = ? AND lower(status) = 'active' AND lower(TRIM(branch)) = lower(?)`,
+    ).bind(companyId, targetBranch).all<{ id: number }>();
+    employeeIds = (ok.results || []).map(r => Number(r.id));
+    if (!employeeIds.length) return bad(`No active employees found in branch "${targetBranch}".`);
   }
 
   const isOfficeClosure = Boolean(body.isOfficeClosure) || category === 'Office Closure';
@@ -379,9 +413,13 @@ export async function POST(request: Request) {
   const endDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.endDate || '')) ? String(body.endDate) : startDate;
   const audience = targetType === 'all_companies'
     ? 'All employees · all companies'
-    : targetType === 'employees'
-      ? `${employeeIds.length} selected employee${employeeIds.length === 1 ? '' : 's'}`
-      : 'All employees';
+    : targetType === 'department'
+      ? `Department: ${targetDepartment} (${employeeIds.length} employee${employeeIds.length === 1 ? '' : 's'})`
+      : targetType === 'branch'
+        ? `Branch: ${targetBranch} (${employeeIds.length} employee${employeeIds.length === 1 ? '' : 's'})`
+        : targetType === 'employees'
+          ? `${employeeIds.length} selected employee${employeeIds.length === 1 ? '' : 's'}`
+          : 'All employees';
 
   try {
     const now = Date.now();
@@ -395,7 +433,7 @@ export async function POST(request: Request) {
       targetType, user.id,
     ).run();
     const id = Number(ins.meta?.last_row_id);
-    if (targetType === 'employees') {
+    if (targetType === 'employees' || targetType === 'department' || targetType === 'branch') {
       const stmts = employeeIds.map(eid =>
         runtime.DB.prepare('INSERT IGNORE INTO announcement_recipients (announcement_id, employee_id, created_at) VALUES (?, ?, ?)').bind(id, eid, now),
       );

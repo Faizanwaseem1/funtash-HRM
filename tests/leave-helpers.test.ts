@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysInclusive, effectiveScope, isIsoDate } from '@/app/lib/leave/helpers';
+import { calculateEntitlement, daysInclusive, effectiveScope, isIsoDate } from '@/app/lib/leave/helpers';
 
 describe('leave date & scope helpers', () => {
   it('validates strict ISO dates', () => {
@@ -26,5 +26,29 @@ describe('leave date & scope helpers', () => {
 
     const employee = { id: 3, email: 'e@test.com', role: 'employee', companyId: 2, employeeId: 10 };
     expect(effectiveScope(employee, 4)).toEqual({ role: 'employee', companyId: 2, employeeId: 10, crossCompany: false });
+  });
+
+  it('calculates annual entitlements with carry-forward caps and monthly accrual', () => {
+    expect(calculateEntitlement(
+      { annualQuota: 14, accrual: 'yearly', carryForward: true, maxCarryForward: 5 },
+      2026,
+      '2024-01-01',
+      8,
+    )).toBe(19); // 14 + min(8, 5)
+
+    expect(calculateEntitlement(
+      { annualQuota: 14, accrual: 'yearly', carryForward: false, maxCarryForward: 5 },
+      2026,
+      '2024-01-01',
+      8,
+    )).toBe(14);
+
+    // Monthly accrual for completed past year, joined July 1 (6 months = 6/12 of 12 = 6)
+    expect(calculateEntitlement(
+      { annualQuota: 12, accrual: 'monthly', carryForward: false, maxCarryForward: 0 },
+      2025,
+      '2025-07-01',
+      0,
+    )).toBe(6);
   });
 });

@@ -24,8 +24,12 @@ export function AnnouncementForm({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [companyChoice, setCompanyChoice] = useState<string>(''); // company id, or 'all'
-  const [who, setWho] = useState<'company' | 'employees'>('company');
+  const [who, setWho] = useState<'company' | 'department' | 'branch' | 'employees'>('company');
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
+  const [departments, setDepartments] = useState<string[]>([]);
+  const [branches, setBranches] = useState<string[]>([]);
+  const [selectedDept, setSelectedDept] = useState('');
+  const [selectedBranch, setSelectedBranch] = useState('');
   const [loadingEmployees, setLoadingEmployees] = useState(false);
   const [picked, setPicked] = useState<number[]>([]);
   const [empSearch, setEmpSearch] = useState('');
@@ -53,24 +57,34 @@ export function AnnouncementForm({
   const companyId = allCompanies ? null : Number(companyChoice) || null;
   const companyName = allCompanies ? 'All companies' : companies.find(c => c.id === companyId)?.name || '';
 
-  // Employees of the chosen company (only when picking people).
+  // Employees, departments, and branches of the chosen company.
   useEffect(() => {
     setPicked([]);
     setEmployees([]);
-    if (who !== 'employees' || !companyId) return;
+    setDepartments([]);
+    setBranches([]);
+    setSelectedDept('');
+    setSelectedBranch('');
+    if (who === 'company' || !companyId) return;
     setLoadingEmployees(true);
     fetch(`/api/announcements?view=recipients&companyId=${companyId}`, { cache: 'no-store' })
-      .then(r => r.json() as Promise<{ employees?: EmployeeOption[]; error?: string }>)
+      .then(r => r.json() as Promise<{ employees?: EmployeeOption[]; departments?: string[]; branches?: string[]; error?: string }>)
       .then(d => {
         if (d.error) setError(d.error);
         setEmployees(d.employees || []);
+        const depts = d.departments || [];
+        const brs = d.branches || [];
+        setDepartments(depts);
+        setBranches(brs);
+        if (depts.length) setSelectedDept(depts[0]);
+        if (brs.length) setSelectedBranch(brs[0]);
       })
-      .catch(() => setError('Employees could not be loaded.'))
+      .catch(() => setError('Recipient options could not be loaded.'))
       .finally(() => setLoadingEmployees(false));
   }, [who, companyId]);
 
   useEffect(() => {
-    if (allCompanies && who === 'employees') setWho('company');
+    if (allCompanies && who !== 'company') setWho('company');
   }, [allCompanies, who]);
 
   const shownEmployees = useMemo(() => {
@@ -85,6 +99,8 @@ export function AnnouncementForm({
     setError('');
     if (!title.trim() || !body.trim()) return setError('Please write a title and a message.');
     if (!companyChoice) return setError('Please choose a company.');
+    if (who === 'department' && !selectedDept) return setError('Please select a department.');
+    if (who === 'branch' && !selectedBranch) return setError('Please select a branch.');
     if (who === 'employees' && !picked.length) return setError('Please select at least one employee.');
     if (category === 'Office Closure' && !startDate) return setError('Please enter the closure start date.');
 
@@ -99,6 +115,8 @@ export function AnnouncementForm({
           category,
           targetType: allCompanies ? 'all_companies' : who,
           companyId,
+          department: who === 'department' ? selectedDept : undefined,
+          branch: who === 'branch' ? selectedBranch : undefined,
           employeeIds: who === 'employees' ? picked : [],
           isOfficeClosure: category === 'Office Closure',
           startDate: category === 'Office Closure' ? startDate : null,
@@ -211,17 +229,74 @@ export function AnnouncementForm({
 
       <div className="field wide">
         <span>Send to *</span>
-        <div style={{ display: 'flex', gap: 16, marginTop: 6, flexWrap: 'wrap', fontSize: 12.5 }}>
-          <label className="check-row" style={{ cursor: 'pointer' }}>
-            <input type="radio" name="who" checked={who === 'company'} onChange={() => setWho('company')} />
-            <strong>{allCompanies ? 'All active employees of all companies' : `All active employees of ${companyName || 'this company'}`}</strong>
-          </label>
-          <label className="check-row" style={{ cursor: allCompanies ? 'not-allowed' : 'pointer', opacity: allCompanies ? 0.5 : 1 }}>
-            <input type="radio" name="who" disabled={allCompanies} checked={who === 'employees'} onChange={() => setWho('employees')} />
-            <strong>Selected employees</strong>
-          </label>
+        <div style={{ display: 'flex', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+          {[
+            { id: 'company' as const, label: allCompanies ? 'All active employees (all companies)' : `All active employees (${companyName || 'company'})`, disabled: false },
+            { id: 'department' as const, label: 'By department', disabled: allCompanies },
+            { id: 'branch' as const, label: 'By branch', disabled: allCompanies },
+            { id: 'employees' as const, label: 'Selected employees', disabled: allCompanies },
+          ].map(opt => {
+            const active = who === opt.id;
+            return (
+              <label
+                key={opt.id}
+                className="check-row"
+                style={{
+                  cursor: opt.disabled ? 'not-allowed' : 'pointer',
+                  opacity: opt.disabled ? 0.45 : 1,
+                  padding: '7px 12px',
+                  borderRadius: 8,
+                  border: `1px solid ${active ? '#2563eb' : '#cbd5e1'}`,
+                  background: active ? '#eff6ff' : '#fff',
+                  color: active ? '#1d4ed8' : '#334155',
+                  fontSize: 12.5,
+                  fontWeight: active ? 600 : 500,
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <input
+                  type="radio"
+                  name="who"
+                  disabled={opt.disabled}
+                  checked={active}
+                  onChange={() => setWho(opt.id)}
+                />
+                <span style={{ fontSize: 'inherit', fontWeight: 'inherit', color: 'inherit' }}>{opt.label}</span>
+              </label>
+            );
+          })}
         </div>
       </div>
+
+      {who === 'department' && !allCompanies && (
+        <label className="field wide">
+          <span>Target department *</span>
+          {loadingEmployees ? (
+            <div style={{ fontSize: 12.5, color: '#64748b', padding: '8px 0' }}>Loading departments…</div>
+          ) : !departments.length ? (
+            <div style={{ fontSize: 12.5, color: '#b45309', padding: '8px 0' }}>No departments found for active employees in this company.</div>
+          ) : (
+            <select style={inputStyle} value={selectedDept} onChange={e => setSelectedDept(e.target.value)}>
+              {departments.map(d => <option key={d} value={d}>{d}</option>)}
+            </select>
+          )}
+        </label>
+      )}
+
+      {who === 'branch' && !allCompanies && (
+        <label className="field wide">
+          <span>Target branch *</span>
+          {loadingEmployees ? (
+            <div style={{ fontSize: 12.5, color: '#64748b', padding: '8px 0' }}>Loading branches…</div>
+          ) : !branches.length ? (
+            <div style={{ fontSize: 12.5, color: '#b45309', padding: '8px 0' }}>No branches found for active employees in this company.</div>
+          ) : (
+            <select style={inputStyle} value={selectedBranch} onChange={e => setSelectedBranch(e.target.value)}>
+              {branches.map(b => <option key={b} value={b}>{b}</option>)}
+            </select>
+          )}
+        </label>
+      )}
 
       {who === 'employees' && !allCompanies && (
         <div className="field wide">

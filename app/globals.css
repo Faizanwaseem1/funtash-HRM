@@ -838,6 +838,40 @@ table tbody tr:hover {
 .tabs button.active{color:var(--btn)!important;border-color:var(--btn)!important}
 .table-footer button.current{background:var(--btn);border-color:var(--btn)}
 .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--brand)!important;box-shadow:0 0 0 3px var(--brand-100)!important}
+.field input[type="checkbox"],
+.field input[type="radio"],
+.check-row input[type="checkbox"],
+.check-row input[type="radio"] {
+  width: 16px !important;
+  height: 16px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  accent-color: var(--brand, #2563eb);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.field input[type="radio"],
+.check-row input[type="radio"] {
+  border-radius: 50% !important;
+}
+.field input[type="checkbox"]:focus,
+.field input[type="radio"]:focus,
+.check-row input[type="checkbox"]:focus,
+.check-row input[type="radio"]:focus {
+  box-shadow: none !important;
+  outline: none;
+}
+.field input[type="checkbox"]:focus-visible,
+.field input[type="radio"]:focus-visible,
+.check-row input[type="checkbox"]:focus-visible,
+.check-row input[type="radio"]:focus-visible {
+  outline: 2px solid var(--brand, #2563eb);
+  outline-offset: 2px;
+}
 
 /* Badge: one style for every status */
 .ui-badge,.status-pill{display:inline-flex!important;align-items:center;gap:5px;border-radius:999px!important;padding:3px 10px!important;font-size:11px!important;font-weight:600!important;white-space:nowrap;line-height:1.4}
