@@ -134,7 +134,7 @@ function chunks<T>(list: T[], size: number) {
 
 export async function graceMinutes(db: DbClient) {
   try {
-    const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'grace_period_minutes'").first<{ value: string }>();
+    const row = await db.prepare("SELECT value FROM app_settings WHERE `key` = 'grace_period_minutes'").first<{ value: string }>();
     const n = Number(row?.value);
     return Number.isFinite(n) && n >= 0 && n <= 240 ? Math.round(n) : 15;
   } catch {

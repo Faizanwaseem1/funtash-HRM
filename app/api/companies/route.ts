@@ -17,7 +17,7 @@ async function primaryCompanyId() {
 }
 
 async function setPrimary(id: number) {
-  await rt.DB.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)')
+  await rt.DB.prepare('INSERT INTO app_settings (`key`, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)')
     .bind(PRIMARY_KEY, String(id)).run();
 }
 
@@ -236,7 +236,7 @@ export async function DELETE(request: Request) {
     for (const t of pending) if (!(await tryRun(`DELETE FROM \`${t.replace(/`/g, '')}\` WHERE company_id = ?`, id))) failed.push(t);
     pending = failed;
   }
-  await tryRun("DELETE FROM app_settings WHERE key = 'primary_company_id' AND value = ?", String(id));
+  await tryRun("DELETE FROM app_settings WHERE \`key\` = 'primary_company_id' AND value = ?", String(id));
 
   try {
     await rt.DB.prepare('DELETE FROM companies WHERE id = ?').bind(id).run();

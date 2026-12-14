@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
   try {
     const row = await runtime.DB.prepare(
-      `SELECT value FROM app_settings WHERE key = 'grace_period_minutes'`,
+      `SELECT value FROM app_settings WHERE \`key\` = 'grace_period_minutes'`,
     ).first<{ value: string }>();
     return NextResponse.json({ gracePeriodMinutes: row ? Number(row.value) : 15 });
   } catch {
@@ -32,7 +32,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'gracePeriodMinutes must be between 0 and 120.' }, { status: 400 });
     }
     await runtime.DB.prepare(
-      `INSERT INTO app_settings (key, value) VALUES ('grace_period_minutes', ?)
+      `INSERT INTO app_settings (\`key\`, value) VALUES ('grace_period_minutes', ?)
        ON DUPLICATE KEY UPDATE value = VALUES(value)`,
     ).bind(String(Math.round(gracePeriodMinutes))).run();
     return NextResponse.json({ success: true, gracePeriodMinutes });

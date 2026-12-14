@@ -144,7 +144,7 @@ function shape(row: Row, user: AuthUser, myCompany: number | null) {
 }
 
 const SELECT = `SELECT a.*, c.name AS company_name,
-       (SELECT json_group_array(r.employee_id) FROM announcement_recipients r WHERE r.announcement_id = a.id) AS target_ids
+       (SELECT CONCAT('[', COALESCE(GROUP_CONCAT(r.employee_id), ''), ']') FROM announcement_recipients r WHERE r.announcement_id = a.id) AS target_ids
   FROM announcements a LEFT JOIN companies c ON c.id = a.company_id`;
 
 async function loadOne(id: number): Promise<Row | null> {

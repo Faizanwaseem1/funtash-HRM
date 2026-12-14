@@ -165,17 +165,26 @@ export function EmployeeForm({
   if (step === 1) {
     return (
       <>
-        <div className="section-caption">
-          <strong>Personal details</strong>
-          <span>Employee ID is required. Add what else you know now and complete the record later.</span>
+        <div className="form-step-banner">
+          <div className="form-step-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </div>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Personal details</div>
+            <div style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
+              Employee ID is required. Add what else you know now and complete the record later.
+            </div>
+          </div>
         </div>
 
         <div className="form-grid">
-          <PhotoPicker
-            value={formData.photo || ''}
-            initials={String(formData.name || '').split(' ').filter(Boolean).slice(0, 2).map((w: string) => w[0]).join('').toUpperCase()}
-            onChange={photo => setFormData({ ...formData, photo })}
-          />
+          <div className="form-photo-card">
+            <PhotoPicker
+              value={formData.photo || ''}
+              initials={String(formData.name || '').split(' ').filter(Boolean).slice(0, 2).map((w: string) => w[0]).join('').toUpperCase()}
+              onChange={photo => setFormData({ ...formData, photo })}
+            />
+          </div>
 
           <label className="field">
             <span>Employee ID *</span>
@@ -256,6 +265,42 @@ export function EmployeeForm({
               <option value="Other">Other</option>
             </select>
           </label>
+
+          <label className="field">
+            <span>Gender</span>
+            <select
+              value={formData.gender || ''}
+              onChange={e => setFormData({ ...formData, gender: e.target.value })}
+            >
+              <option value="">Select gender…</option>
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="Other">Other</option>
+              <option value="Prefer not to say">Prefer not to say</option>
+            </select>
+          </label>
+
+          <label className="field">
+            <span>Nationality</span>
+            <input
+              placeholder="e.g. Pakistani"
+              value={formData.nationality || ''}
+              onChange={e => setFormData({ ...formData, nationality: e.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            <span>Blood Group</span>
+            <select
+              value={formData.bloodGroup || ''}
+              onChange={e => setFormData({ ...formData, bloodGroup: e.target.value })}
+            >
+              <option value="">Select blood group…</option>
+              {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(bg => (
+                <option key={bg} value={bg}>{bg}</option>
+              ))}
+            </select>
+          </label>
         </div>
       </>
     );
@@ -264,9 +309,16 @@ export function EmployeeForm({
   if (step === 2) {
     return (
       <>
-        <div className="section-caption">
-          <strong>Contact</strong>
-          <span>How to reach the employee, and who to call in an emergency.</span>
+        <div className="form-step-banner">
+          <div className="form-step-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          </div>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Contact &amp; Emergency</div>
+            <div style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
+              How to reach the employee, residential addresses, and emergency contact details.
+            </div>
+          </div>
         </div>
 
         <div className="form-grid">
@@ -310,11 +362,20 @@ export function EmployeeForm({
           </div>
 
           <label className="field wide">
-            <span>Home Residential Address *</span>
+            <span>Current Residential Address *</span>
             <input
               placeholder="Full residential street address, Sector / City"
               value={formData.address || ''}
               onChange={e => setFormData({ ...formData, address: e.target.value })}
+            />
+          </label>
+
+          <label className="field wide">
+            <span>Permanent Address</span>
+            <input
+              placeholder="Permanent residential address (if different from current)"
+              value={formData.permanentAddress || ''}
+              onChange={e => setFormData({ ...formData, permanentAddress: e.target.value })}
             />
           </label>
 
@@ -407,9 +468,16 @@ export function EmployeeForm({
 
     return (
       <>
-        <div className="section-caption">
-          <strong>Job</strong>
-          <span>Company, role, category and joining date.</span>
+        <div className="form-step-banner">
+          <div className="form-step-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="14" x="2" y="7" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+          </div>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Job &amp; Assignment</div>
+            <div style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
+              Company, department, designation, branch, category, joining date, and shift.
+            </div>
+          </div>
         </div>
 
         <div className="form-grid">
@@ -478,13 +546,36 @@ export function EmployeeForm({
             <span>Employment Category *</span>
             <select
               value={formData.category || 'Permanent'}
-              onChange={e => setFormData({ ...formData, category: e.target.value })}
+              onChange={e => {
+                const nextCat = e.target.value;
+                setFormData({
+                  ...formData,
+                  category: nextCat,
+                  ...(nextCat !== 'Probation'
+                    ? {
+                        probationEndDate: '',
+                        confirmationDate: '',
+                        status: formData.status === 'probation' ? 'active' : formData.status,
+                      }
+                    : {}),
+                });
+              }}
             >
               <option value="Permanent">Permanent</option>
               <option value="Probation">Probation</option>
               <option value="Contractual">Contractual</option>
               <option value="Internee">Internee</option>
+              <option value="Part-time">Part-time</option>
             </select>
+          </label>
+
+          <label className="field">
+            <span>Branch / Office</span>
+            <input
+              placeholder="e.g. Head Office, Rawalpindi"
+              value={formData.branch || ''}
+              onChange={e => setFormData({ ...formData, branch: e.target.value })}
+            />
           </label>
 
           <label className="field">
@@ -495,6 +586,60 @@ export function EmployeeForm({
               onChange={e => setFormData({ ...formData, joined: e.target.value })}
             />
           </label>
+
+          {(formData.category || 'Permanent') === 'Probation' && (
+            <>
+              <label className="field">
+                <span>Probation End Date</span>
+                <input
+                  type="date"
+                  value={formData.probationEndDate || ''}
+                  onChange={e => setFormData({ ...formData, probationEndDate: e.target.value })}
+                />
+              </label>
+
+              <label className="field">
+                <span>Confirmation Date</span>
+                <input
+                  type="date"
+                  value={formData.confirmationDate || ''}
+                  onChange={e => setFormData({ ...formData, confirmationDate: e.target.value })}
+                />
+              </label>
+            </>
+          )}
+
+          <label className="field">
+            <span>Assigned Shift (Optional Override)</span>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                type="time"
+                aria-label="Shift start"
+                value={formData.shiftStart || ''}
+                onChange={e => setFormData({ ...formData, shiftStart: e.target.value })}
+              />
+              <span style={{ color: '#64748b', fontSize: 12 }}>to</span>
+              <input
+                type="time"
+                aria-label="Shift end"
+                value={formData.shiftEnd || ''}
+                onChange={e => setFormData({ ...formData, shiftEnd: e.target.value })}
+              />
+            </div>
+          </label>
+
+          <label className="field">
+            <span>Employment Status</span>
+            <select
+              value={formData.status || 'active'}
+              onChange={e => setFormData({ ...formData, status: e.target.value })}
+            >
+              <option value="active">Active</option>
+              {(formData.category || 'Permanent') === 'Probation' && (
+                <option value="probation">Probation</option>
+              )}
+            </select>
+          </label>
         </div>
       </>
     );
@@ -503,9 +648,16 @@ export function EmployeeForm({
   if (step === 4) {
     return (
       <>
-        <div className="section-caption">
-          <strong>Education</strong>
-          <span>Qualification and verification.</span>
+        <div className="form-step-banner">
+          <div className="form-step-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+          </div>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Education</div>
+            <div style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
+              Academic qualification and verification status.
+            </div>
+          </div>
         </div>
 
         <div className="form-grid">
@@ -534,75 +686,91 @@ export function EmployeeForm({
     );
   }
 
-  // Step 3: documents. Files are uploaded right after the employee is created (none are required).
+  // Step 5: documents. Files are uploaded right after the employee is created (none are required).
   const docFiles: Record<string, File[]> = formData.docFiles || {};
   const setDocFiles = (kind: string, files: File[]) =>
     setFormData({ ...formData, docFiles: { ...docFiles, [kind]: files } });
+  const totalAttached = Object.values(docFiles).reduce((sum, list) => sum + (list?.length || 0), 0);
 
   return (
     <>
-      <div className="section-caption">
-        <strong>Documents</strong>
-        <span>All optional. Max {MAX_DOC_LABEL} per file. You can add or change documents later in Edit Profile. New documents are hidden from the employee until you show them.</span>
+      <div className="doc-upload-banner">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ width: 34, height: 34, borderRadius: 9, background: '#dbeafe', color: '#2563eb', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
+          </div>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Employee Documents</div>
+            <div style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
+              All optional · Max {MAX_DOC_LABEL} per file · Can be updated later in Edit Profile (hidden from employee until shared).
+            </div>
+          </div>
+        </div>
+        <span className={`doc-upload-badge ${totalAttached ? 'attached' : ''}`}>
+          {totalAttached} {totalAttached === 1 ? 'file' : 'files'} attached
+        </span>
       </div>
 
-      <div className="form-grid">
+      <div className="doc-upload-grid">
         {DOC_KINDS.map(k => {
           const files = docFiles[k.kind] || [];
           return (
-            <div key={k.kind} className="field">
-              <span>{k.label}{k.multi ? ' (multiple)' : ''}</span>
-              <div
-                style={{
-                  border: `1px dashed ${files.length ? '#86efac' : '#cbd5e1'}`,
-                  borderRadius: 8,
-                  padding: 10,
-                  background: files.length ? '#f0fdf4' : '#ffffff',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                }}
-              >
-                {files.map((f, i) => (
-                  <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <span title={f.name} style={{ flex: 1, fontSize: 11, color: '#15803d', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {f.name}
-                    </span>
-                    <button
-                      type="button"
-                      className="danger-btn outline btn-sm"
-                      aria-label={`Remove ${f.name}`}
-                      onClick={() => setDocFiles(k.kind, files.filter((_, j) => j !== i))}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ))}
-                <label
-                  className="secondary-btn btn-sm"
-                  style={{ alignSelf: 'flex-start' }}
-                >
-                  {k.multi ? 'Add files' : files.length ? 'Change file' : 'Choose file'}
-                  <input
-                    type="file"
-                    multiple={k.multi}
-                    style={{ display: 'none' }}
-                    onChange={e => {
-                      const all = Array.from(e.target.files || []);
-                      const big = tooLargeFiles(all);
-                      setDocError(big.length
-                        ? { kind: k.kind, msg: `Not added: ${big.join(', ')} ${big.length === 1 ? 'is' : 'are'} over ${MAX_DOC_LABEL}.` }
-                        : null);
-                      const picked = all.filter(f => !tooLargeFiles([f]).length);
-                      if (picked.length) setDocFiles(k.kind, k.multi ? [...files, ...picked] : picked.slice(0, 1));
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
-                {docError?.kind === k.kind && (
-                  <small style={{ color: '#b91c1c', fontWeight: 600, fontSize: 11 }}>{docError.msg}</small>
-                )}
+            <div key={k.kind} className={`doc-upload-card ${files.length ? 'has-files' : ''}`}>
+              <div className="doc-upload-card-head">
+                <span className="doc-upload-title">{k.label}</span>
+                <span className={`doc-upload-badge ${files.length ? 'attached' : ''}`}>
+                  {files.length ? `${files.length} attached` : k.multi ? 'Multiple' : 'Optional'}
+                </span>
               </div>
+
+              {files.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {files.map((f, i) => (
+                    <div key={i} className="doc-file-chip">
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div title={f.name} style={{ fontSize: 11.5, color: '#15803d', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {f.name}
+                        </div>
+                        <div style={{ fontSize: 10, color: '#64748b' }}>
+                          {f.size >= 1024 * 1024 ? `${(f.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(f.size / 1024))} KB`}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${f.name}`}
+                        onClick={() => setDocFiles(k.kind, files.filter((_, j) => j !== i))}
+                        style={{ border: '1px solid #fecaca', background: '#fff5f5', color: '#dc2626', borderRadius: 6, width: 22, height: 22, display: 'grid', placeItems: 'center', cursor: 'pointer', fontSize: 13, lineHeight: 1, flexShrink: 0 }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <label className="doc-upload-btn">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span>{k.multi ? 'Add files' : files.length ? 'Replace file' : 'Choose file'}</span>
+                <input
+                  type="file"
+                  multiple={k.multi}
+                  style={{ display: 'none' }}
+                  onChange={e => {
+                    const all = Array.from(e.target.files || []);
+                    const big = tooLargeFiles(all);
+                    setDocError(big.length
+                      ? { kind: k.kind, msg: `Not added: ${big.join(', ')} ${big.length === 1 ? 'is' : 'are'} over ${MAX_DOC_LABEL}.` }
+                      : null);
+                    const picked = all.filter(f => !tooLargeFiles([f]).length);
+                    if (picked.length) setDocFiles(k.kind, k.multi ? [...files, ...picked] : picked.slice(0, 1));
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+
+              {docError?.kind === k.kind && (
+                <small style={{ color: '#b91c1c', fontWeight: 600, fontSize: 11 }}>{docError.msg}</small>
+              )}
             </div>
           );
         })}

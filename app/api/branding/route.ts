@@ -10,7 +10,7 @@ export async function GET() {
     const row = await rt.DB.prepare(
       `SELECT c.name, c.logo_url FROM companies c
         WHERE c.id = COALESCE(
-          (SELECT CAST(value AS INTEGER) FROM app_settings WHERE key = 'primary_company_id'),
+          (SELECT CAST(value AS SIGNED) FROM app_settings WHERE \`key\` = 'primary_company_id'),
           (SELECT MIN(id) FROM companies))`,
     ).first<{ name: string; logo_url: string | null }>();
     return NextResponse.json(
