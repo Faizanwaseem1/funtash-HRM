@@ -58,8 +58,9 @@ export function Icon({ name, size = 14 }: { name: keyof typeof PATHS | string; s
 /* ---------------- Status badge (one style everywhere) ---------------- */
 const TONES: Record<string, string> = {
   active: 'good', present: 'good', approved: 'good', verified: 'good', processed: 'good', online: 'good', paid: 'good', shown: 'good',
-  inactive: 'bad', absent: 'bad', rejected: 'bad', offline: 'bad', cancelled: 'bad', unverified: 'bad',
-  pending: 'warn', late: 'warn', draft: 'warn', paused: 'warn',
+  achieved: 'good', acknowledged: 'good', finalized: 'good', praise: 'good', milestone: 'good',
+  inactive: 'bad', absent: 'bad', rejected: 'bad', offline: 'bad', cancelled: 'bad', unverified: 'bad', missed: 'bad', warning: 'bad',
+  pending: 'warn', late: 'warn', draft: 'warn', paused: 'warn', submitted: 'brand', coaching: 'brand', feedback: 'brand', shared: 'good', private_hr: 'muted',
   archived: 'muted', hidden: 'muted', closed: 'muted',
 };
 export function StatusBadge({ status, label, tone }: { status: string; label?: string; tone?: 'good' | 'bad' | 'warn' | 'muted' | 'brand' }) {

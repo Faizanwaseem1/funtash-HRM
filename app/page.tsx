@@ -17,6 +17,7 @@ import { Employees } from '@/app/components/employees/Employees';
 import { Attendance, BiometricDevices } from '@/app/components/attendance/Attendance';
 import { Payroll } from '@/app/components/payroll/Payroll';
 import { Leave } from '@/app/components/leave/Leave';
+import { Performance } from '@/app/components/performance/Performance';
 import { Announcements } from '@/app/components/announcements/Announcements';
 import { Companies } from '@/app/components/companies/Companies';
 import { Designations } from '@/app/components/designations/Designations';
@@ -674,6 +675,7 @@ export default function Home() {
           {active === 'Biometric Devices' && <BiometricDevices flash={flash} deviceId={deviceId} />}
           {active === 'Payroll' && <Payroll flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} />}
           {active === 'Leave' && <Leave flash={flash} selectedCompany={selectedCompany} />}
+          {active === 'Performance' && <Performance flash={flash} selectedCompany={selectedCompany} />}
           {FEATURES.videoMeetings && active === 'Video Meetings' && <VideoMeetings session={session} flash={flash} />}
           {active === 'Announcements' && (
             <Announcements

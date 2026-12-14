@@ -12,6 +12,7 @@ import { VideoMeetings } from '@/app/components/meetings/VideoMeetings';
 import { docKindInfo, type EmployeeDoc } from '@/app/lib/employees/document-kinds';
 import { EmployeeLoans } from '@/app/components/employees/EmployeeLoans';
 import { EmployeeAssets } from '@/app/components/inventory/EmployeeAssets';
+import { EmployeePerformanceView } from './EmployeePerformanceView';
 
 import { getAmountInWords } from '@/app/components/payroll/payrollTypes';
 import {
@@ -1924,6 +1925,11 @@ export function EmployeePortal({
                 </div>
               </section>
             </>
+          )}
+
+          {/* TAB: PERFORMANCE */}
+          {active === 'Performance' && (
+            <EmployeePerformanceView flash={flash} />
           )}
 
           {/* TAB: MY LOANS (read-only) */}

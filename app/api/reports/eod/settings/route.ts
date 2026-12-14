@@ -40,8 +40,11 @@ export async function PUT(request: Request) {
   const companyId = Number(body.companyId);
   if (!companyAllowed(g.auth, companyId)) return NextResponse.json({ error: 'Company not found.' }, { status: 404 });
 
-  const sendTime = String(body.sendTime || '');
+  const sendTime = String(body.sendTime || '19:00');
   const sendTime2 = String(body.sendTime2 || '').trim();
+  const attendanceReportEnabled = Boolean(body.attendanceReportEnabled);
+  const morningReportTime = String(body.morningReportTime || '11:00');
+  const eveningReportTime = String(body.eveningReportTime || '19:00');
   const timezone = String(body.timezone || '');
   const raw = Array.isArray(body.recipients) ? body.recipients : String(body.recipients || '').split(/[\s,;]+/);
   const recipients = Array.from(new Set(raw.map(r => String(r).trim().toLowerCase()).filter(Boolean)));
@@ -52,10 +55,13 @@ export async function PUT(request: Request) {
   if (!TIME_RE.test(sendTime)) fields.sendTime = 'Use a time like 19:00.';
   if (sendTime2 && !TIME_RE.test(sendTime2)) fields.sendTime2 = 'Use a time like 11:00.';
   if (sendTime2 && sendTime2 === sendTime) fields.sendTime2 = 'Choose a different time from the first one, or leave it empty.';
+  if (!TIME_RE.test(morningReportTime)) fields.morningReportTime = 'Use a time like 11:00.';
+  if (!TIME_RE.test(eveningReportTime)) fields.eveningReportTime = 'Use a time like 19:00.';
+  if (attendanceReportEnabled && morningReportTime === eveningReportTime) fields.eveningReportTime = 'Evening time must differ from morning time.';
   if (!isValidTimeZone(timezone)) fields.timezone = 'Unknown time zone.';
   if (invalid.length) fields.recipients = 'Not valid: ' + invalid.join(', ');
   if (recipients.length > 25) fields.recipients = 'Maximum 25 recipients.';
-  if (enabled && !recipients.length) fields.recipients = 'Add at least one recipient before switching the report on.';
+  if ((enabled || attendanceReportEnabled) && !recipients.length) fields.recipients = 'Add at least one recipient before switching the report on.';
   if (Object.keys(fields).length) return NextResponse.json({ error: 'Please correct the highlighted fields.', fields }, { status: 400 });
 
   const company = await rt.DB.prepare('SELECT id FROM companies WHERE id = ?').bind(companyId).first();
@@ -65,13 +71,22 @@ export async function PUT(request: Request) {
   const now = Date.now();
   await rt.DB.batch([
     rt.DB.prepare(
-      `INSERT INTO eod_report_settings (company_id, enabled, send_time, send_time_2, timezone, send_on_non_working_days, updated_by, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), send_time = VALUES(send_time), send_time_2 = VALUES(send_time_2),
+      `INSERT INTO eod_report_settings
+         (company_id, enabled, send_time, send_time_2, attendance_report_enabled, morning_report_time, evening_report_time, timezone, send_on_non_working_days, updated_by, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         enabled = VALUES(enabled), send_time = VALUES(send_time), send_time_2 = VALUES(send_time_2),
+         attendance_report_enabled = VALUES(attendance_report_enabled),
+         morning_report_time = VALUES(morning_report_time),
+         evening_report_time = VALUES(evening_report_time),
          timezone = VALUES(timezone),
          send_on_non_working_days = VALUES(send_on_non_working_days),
          updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)`,
-    ).bind(companyId, enabled ? 1 : 0, sendTime, sendTime2 || null, timezone, body.sendOnNonWorkingDays ? 1 : 0, g.auth.user.email, now),
+    ).bind(
+      companyId, enabled ? 1 : 0, sendTime, sendTime2 || null,
+      attendanceReportEnabled ? 1 : 0, morningReportTime, eveningReportTime,
+      timezone, body.sendOnNonWorkingDays ? 1 : 0, g.auth.user.email, now,
+    ),
     rt.DB.prepare('DELETE FROM eod_report_recipients WHERE company_id = ?').bind(companyId),
     ...recipients.map(email =>
       rt.DB.prepare('INSERT INTO eod_report_recipients (company_id, email, created_by, created_at) VALUES (?, ?, ?, ?)')

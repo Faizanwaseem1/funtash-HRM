@@ -284,6 +284,7 @@ export function EmployeeProfileModal({
           </div>
 
           <StatusHistory employeeId={Number((employee as any).id)} />
+          <PerformanceSummary employeeId={Number((employee as any).id)} />
         </div>
 
         <div className="modal-footer" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
@@ -393,6 +394,51 @@ function StatusHistory({ employeeId }: { employeeId: number }) {
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/** Recent evaluations & KPI attainment inside the Employee Profile dossier. */
+function PerformanceSummary({ employeeId }: { employeeId: number }) {
+  type PerfSnap = {
+    summary: { totalKpis: number; kpiScore: number | null; totalReviews: number; latestRating: number | null; avgRating: number | null; feedbackCount: number };
+    reviews: { id: number; periodLabel: string; reviewType: string; reviewDate: string; overallRating: number | null; status: string }[];
+  };
+  const [snap, setSnap] = useState<PerfSnap | null>(null);
+  useEffect(() => {
+    if (!employeeId) return;
+    fetch(`/api/performance/history?employeeId=${employeeId}`, { cache: 'no-store' })
+      .then(r => (r.ok ? (r.json() as Promise<PerfSnap>) : null))
+      .then(d => { if (d?.summary) setSnap(d); })
+      .catch(() => {});
+  }, [employeeId]);
+
+  if (!snap || (snap.summary.totalReviews === 0 && snap.summary.totalKpis === 0 && snap.summary.feedbackCount === 0)) {
+    return null;
+  }
+
+  return (
+    <div style={{ marginTop: '18px' }}>
+      <h4 style={sectionTitle}>7. Performance history</h4>
+      <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: '12px 14px', background: '#f8fafc', display: 'grid', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12.5, color: '#334155' }}>
+          <span>Avg rating: <b>{snap.summary.avgRating ? `${snap.summary.avgRating} / 5` : '—'}</b></span>
+          <span>Latest: <b>{snap.summary.latestRating ? RATING_LABELS[snap.summary.latestRating] : '—'}</b></span>
+          <span>KPI score: <b>{snap.summary.kpiScore != null ? `${snap.summary.kpiScore}%` : '—'}</b> ({snap.summary.totalKpis} KPIs)</span>
+          <span>Evaluations: <b>{snap.summary.totalReviews}</b></span>
+          <span>Feedback notes: <b>{snap.summary.feedbackCount}</b></span>
+        </div>
+        {snap.reviews.slice(0, 3).map(r => (
+          <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 8, padding: '6px 10px' }}>
+            <span><b>{r.periodLabel}</b> ({r.reviewType}) · {r.reviewDate}</span>
+            <span>
+              <span style={{ color: '#f59e0b' }}>{'★'.repeat(r.overallRating || 0)}</span>
+              <span style={{ color: '#e2e8f0' }}>{'★'.repeat(5 - (r.overallRating || 0))}</span>
+              {' '}<b>{r.overallRating ? RATING_LABELS[r.overallRating] : r.status}</b>
+            </span>
+          </div>
+        ))}
       </div>
     </div>
   );

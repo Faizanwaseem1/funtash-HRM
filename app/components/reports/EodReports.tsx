@@ -8,6 +8,9 @@ type CompanySettings = {
   enabled: boolean;
   sendTime: string;
   sendTime2: string | null;
+  attendanceReportEnabled: boolean;
+  morningReportTime: string;
+  eveningReportTime: string;
   timezone: string;
   recipients: string[];
   sendOnNonWorkingDays: boolean;
@@ -46,6 +49,8 @@ const STATUS_STYLE: Record<string, { bg: string; fg: string; label: string }> = 
 };
 const KIND_LABEL: Record<string, string> = {
   scheduled: 'Automatic · 1st', retry: 'Retry · 1st', scheduled_2: 'Automatic · 2nd', retry_2: 'Retry · 2nd', manual: 'Sent now', test: 'Test',
+  morning_scheduled: 'Morning · Auto', morning_retry: 'Morning · Retry', morning_manual: 'Morning · Manual', morning_test: 'Morning · Test',
+  evening_scheduled: 'Evening · Auto', evening_retry: 'Evening · Retry', evening_manual: 'Evening · Manual', evening_test: 'Evening · Test',
 };
 
 /** Every 15 minutes, labelled "7:00 PM". The scheduler checks every 5 minutes. */
@@ -149,6 +154,9 @@ export function EodReports({ flash }: { flash: (s: string) => void }) {
           enabled: draft.enabled,
           sendTime: draft.sendTime,
           sendTime2: draft.sendTime2 || '',
+          attendanceReportEnabled: draft.attendanceReportEnabled,
+          morningReportTime: draft.morningReportTime,
+          eveningReportTime: draft.eveningReportTime,
           timezone: draft.timezone,
           recipients: recipientsText.split(/[\s,;]+/).filter(Boolean),
           sendOnNonWorkingDays: draft.sendOnNonWorkingDays,
@@ -168,12 +176,13 @@ export function EodReports({ flash }: { flash: (s: string) => void }) {
     }
   };
 
-  const openPreview = async () => {
+  const openPreview = async (reportType?: 'morning' | 'evening') => {
     if (!draft) return;
-    setBusy('preview');
+    setBusy(reportType ? `preview_${reportType}` : 'preview');
     try {
       const q = new URLSearchParams({ companyId: String(draft.companyId) });
       if (previewDate) q.set('date', previewDate);
+      if (reportType) q.set('reportType', reportType);
       const res = await fetch(`/api/reports/eod/preview?${q.toString()}`, { cache: 'no-store' });
       const data = await readJson(res);
       if (!res.ok) throw new Error(data.error || 'Preview failed.');
@@ -185,15 +194,23 @@ export function EodReports({ flash }: { flash: (s: string) => void }) {
     }
   };
 
-  const send = async (mode: 'now') => {
+  const send = async (mode: 'now' | 'test', reportType?: 'morning' | 'evening') => {
     if (!draft) return;
-    if (!window.confirm(`Send today's report for ${draft.companyName} to ${draft.recipients.length} saved recipient(s) now?`)) return;
-    setBusy(mode);
+    const labelTarget = reportType ? `${reportType} attendance report` : "today's EOD report";
+    if (mode === 'now' && !window.confirm(`Send ${labelTarget} for ${draft.companyName} to ${draft.recipients.length} saved recipient(s) now?`)) return;
+    const busyKey = reportType ? `${mode}_${reportType}` : mode;
+    setBusy(busyKey);
     try {
       const res = await fetch('/api/reports/eod/send', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ companyId: draft.companyId, mode, date: previewDate || undefined }),
+        body: JSON.stringify({
+          companyId: draft.companyId,
+          mode,
+          date: previewDate || undefined,
+          reportType,
+          to: mode === 'test' ? myEmail || undefined : undefined,
+        }),
       });
       const data = await readJson(res);
       if (data.error) throw new Error(data.error);
@@ -232,6 +249,9 @@ export function EodReports({ flash }: { flash: (s: string) => void }) {
     (draft.enabled !== current.enabled ||
       draft.sendTime !== current.sendTime ||
       (draft.sendTime2 || '') !== (current.sendTime2 || '') ||
+      draft.attendanceReportEnabled !== current.attendanceReportEnabled ||
+      draft.morningReportTime !== current.morningReportTime ||
+      draft.eveningReportTime !== current.eveningReportTime ||
       draft.timezone !== current.timezone ||
       draft.sendOnNonWorkingDays !== current.sendOnNonWorkingDays ||
       recipientsText.split(/[\s,;]+/).filter(Boolean).join(',') !== current.recipients.join(','));
@@ -367,7 +387,7 @@ export function EodReports({ flash }: { flash: (s: string) => void }) {
             <p style={hint}>Optional. Leave the date empty for today.</p>
             <span style={lbl}>Report date</span>
             <input type="date" style={ctl} value={previewDate} onChange={e => setPreviewDate(e.target.value)} />
-            <button type="button" className="secondary-btn" style={{ width: '100%', height: 40, marginTop: 12 }} onClick={openPreview} disabled={busy === 'preview'}>
+            <button type="button" className="secondary-btn" style={{ width: '100%', height: 40, marginTop: 12 }} onClick={() => openPreview()} disabled={busy === 'preview'}>
               {busy === 'preview' ? 'Building…' : 'Preview email'}
             </button>
             <button type="button" className="primary-btn" style={{ width: '100%', height: 40, marginTop: 10 }} onClick={() => send('now')}
@@ -377,6 +397,63 @@ export function EodReports({ flash }: { flash: (s: string) => void }) {
             </button>
             {changed && <small style={{ display: 'block', marginTop: 6, color: '#b45309' }}>Save your changes first.</small>}
           </div>
+        </div>
+      )}
+
+      {/* Automated Daily Attendance Reports (Morning & Evening) */}
+      {draft && (
+        <div style={{ ...card, marginTop: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+            <div>
+              <h4 style={h4}>Automated Daily Attendance Reports (Morning &amp; Evening)</h4>
+              <p style={{ ...hint, margin: 0 }}>
+                Sends department, status (Present, Late, Absent, On Leave), check-in/out, late minutes, and evening hours worked to the HR recipients above.
+              </p>
+            </div>
+            <label style={{
+              display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 700, cursor: 'pointer',
+              padding: '8px 12px', borderRadius: 8,
+              background: draft.attendanceReportEnabled ? '#ecfdf5' : '#f8fafc',
+              border: `1px solid ${draft.attendanceReportEnabled ? '#a7f3d0' : '#e2e8f0'}`,
+            }}>
+              <input type="checkbox" style={{ width: 17, height: 17 }} checked={draft.attendanceReportEnabled}
+                onChange={e => setDraft({ ...draft, attendanceReportEnabled: e.target.checked })} />
+              Enable Morning &amp; Evening Reports
+            </label>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, alignItems: 'end' }}>
+            <div>
+              <span style={lbl}>Morning report time (Present / Late / Absent)</span>
+              {timeSelect(draft.morningReportTime, v => setDraft({ ...draft, morningReportTime: v }), false)}
+              {fieldErrors.morningReportTime && <small style={{ color: '#b91c1c' }}>{fieldErrors.morningReportTime}</small>}
+            </div>
+            <div>
+              <span style={lbl}>Evening report time (Check-out &amp; Hours)</span>
+              {timeSelect(draft.eveningReportTime, v => setDraft({ ...draft, eveningReportTime: v }), false)}
+              {fieldErrors.eveningReportTime && <small style={{ color: '#b91c1c' }}>{fieldErrors.eveningReportTime}</small>}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="secondary-btn" style={{ height: 40, padding: '0 14px' }}
+                onClick={() => openPreview('morning')} disabled={busy === 'preview_morning'}>
+                {busy === 'preview_morning' ? 'Building…' : 'Preview Morning'}
+              </button>
+              <button type="button" className="secondary-btn" style={{ height: 40, padding: '0 14px' }}
+                onClick={() => openPreview('evening')} disabled={busy === 'preview_evening'}>
+                {busy === 'preview_evening' ? 'Building…' : 'Preview Evening'}
+              </button>
+              <button type="button" className="primary-btn" style={{ height: 40, padding: '0 16px' }}
+                onClick={() => send('test', 'evening')} disabled={busy === 'test_evening' || !emailReady}
+                title={myEmail ? `Send a test attendance report to ${myEmail}` : 'Send a test attendance report'}>
+                {busy === 'test_evening' ? 'Sending Test…' : 'Send Test Now'}
+              </button>
+            </div>
+          </div>
+          {myEmail && (
+            <small style={{ display: 'block', marginTop: 8, color: '#64748b' }}>
+              <b>Send Test Now</b> emails a test Evening Attendance Report to <b>{myEmail}</b> without waiting for the schedule.
+            </small>
+          )}
         </div>
       )}
 
@@ -407,6 +484,14 @@ export function EodReports({ flash }: { flash: (s: string) => void }) {
               retry_2: { bg: '#fef3c7', fg: '#92400e', icon: '↻' },
               manual: { bg: '#dbeafe', fg: '#1e40af', icon: '✉' },
               test: { bg: '#f1f5f9', fg: '#334155', icon: '🧪' },
+              morning_scheduled: { bg: '#ede9fe', fg: '#5b21b6', icon: '🌅' },
+              morning_retry: { bg: '#fef3c7', fg: '#92400e', icon: '↻' },
+              morning_manual: { bg: '#dbeafe', fg: '#1e40af', icon: '✉' },
+              morning_test: { bg: '#f1f5f9', fg: '#334155', icon: '🧪' },
+              evening_scheduled: { bg: '#ede9fe', fg: '#5b21b6', icon: '🌆' },
+              evening_retry: { bg: '#fef3c7', fg: '#92400e', icon: '↻' },
+              evening_manual: { bg: '#dbeafe', fg: '#1e40af', icon: '✉' },
+              evening_test: { bg: '#f1f5f9', fg: '#334155', icon: '🧪' },
             };
             return (
               <>
