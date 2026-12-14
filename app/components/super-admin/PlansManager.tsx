@@ -13,6 +13,7 @@ export type PlanItem = {
   annualPrice: number;
   currency: string;
   maxEmployees: number;
+  maxBranches: number;
   features: string[];
   isActive: boolean;
   sortOrder: number;
@@ -53,6 +54,7 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
       annualPrice: 150000,
       currency: 'PKR',
       maxEmployees: 50,
+      maxBranches: 5,
       features: ['Overview', 'Employees', 'Attendance', 'Leave', 'Holidays', 'Companies'],
       isActive: true,
       sortOrder: plans.length + 1,
@@ -90,6 +92,18 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const toggleActive = async (p: PlanItem) => {
+    const r = await fetch('/api/super-admin/plans', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: p.id, isActive: !p.isActive }),
+    });
+    const d = (await r.json()) as { error?: string };
+    if (!r.ok) return flash(d.error || 'Could not update plan status.');
+    flash(`Plan "${p.name}" ${p.isActive ? 'deactivated' : 'activated'}.`);
+    await load();
   };
 
   const removePlan = async (p: PlanItem) => {
@@ -152,8 +166,9 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
                 </div>
               </div>
 
-              <div style={{ fontSize: 12, color: '#334155', display: 'flex', justifyContent: 'space-between' }}>
-                <span>Employee limit: <strong>{p.maxEmployees > 0 ? p.maxEmployees : 'Unlimited'}</strong></span>
+              <div style={{ fontSize: 12, color: '#334155', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                <span>Employees: <strong>{p.maxEmployees > 0 ? p.maxEmployees : 'Unlimited'}</strong></span>
+                <span>Branches: <strong>{p.maxBranches > 0 ? p.maxBranches : 'Unlimited'}</strong></span>
                 <span>Subscribers: <strong>{p.activeCompanies}</strong></span>
               </div>
 
@@ -166,6 +181,9 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
               </div>
 
               <div style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="secondary-btn btn-sm" onClick={() => toggleActive(p)}>
+                  {p.isActive ? 'Deactivate' : 'Activate'}
+                </button>
                 <button type="button" className="secondary-btn btn-sm" onClick={() => { setError(''); setEditing({ ...p }); }}>
                   Edit Plan
                 </button>
@@ -223,6 +241,10 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
                   <label className="field">
                     <span>Max Active Employees (0 = Unlimited)</span>
                     <input type="number" min={0} value={editing.maxEmployees ?? 0} onChange={e => setEditing({ ...editing, maxEmployees: Number(e.target.value) })} />
+                  </label>
+                  <label className="field">
+                    <span>Max Branches (0 = Unlimited)</span>
+                    <input type="number" min={0} value={editing.maxBranches ?? 0} onChange={e => setEditing({ ...editing, maxBranches: Number(e.target.value) })} />
                   </label>
                   <label className="field">
                     <span>Status</span>

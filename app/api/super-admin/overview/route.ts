@@ -53,8 +53,12 @@ export async function GET(req: Request) {
     ]);
 
     const today = new Date().toISOString().slice(0, 10);
+    const inSevenDays = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
     let activeSubs = 0;
     let trialSubs = 0;
+    let expiredSubs = 0;
+    let suspendedSubs = 0;
+    let renewalsDue = 0;
     let attentionSubs = 0;
     let mrrEstimate = 0;
 
@@ -68,10 +72,14 @@ export async function GET(req: Request) {
       if (effectiveStatus === 'active') {
         activeSubs++;
         mrrEstimate += period === 'annual' ? Math.round(price / 12) : period === 'quarterly' ? Math.round(price / 3) : price;
+        if (endsAt && endsAt >= today && endsAt <= inSevenDays) renewalsDue++;
       } else if (effectiveStatus === 'trial') {
         trialSubs++;
+        if (endsAt && endsAt >= today && endsAt <= inSevenDays) renewalsDue++;
       } else {
         attentionSubs++;
+        if (effectiveStatus === 'expired') expiredSubs++;
+        if (effectiveStatus === 'suspended') suspendedSubs++;
       }
 
       return {
@@ -103,6 +111,9 @@ export async function GET(req: Request) {
         activeCompanies: Number(compStats?.active ?? 0),
         activeSubscriptions: activeSubs,
         trialSubscriptions: trialSubs,
+        expiredSubscriptions: expiredSubs,
+        suspendedSubscriptions: suspendedSubs,
+        renewalsDue,
         attentionSubscriptions: attentionSubs,
         totalEmployees: Number(empStats?.total ?? 0),
         totalCompanyAdmins: Number(adminStats?.total ?? 0),

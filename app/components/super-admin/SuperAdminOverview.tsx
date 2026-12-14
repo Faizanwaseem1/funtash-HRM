@@ -8,6 +8,9 @@ type OverviewData = {
     activeCompanies: number;
     activeSubscriptions: number;
     trialSubscriptions: number;
+    expiredSubscriptions: number;
+    suspendedSubscriptions: number;
+    renewalsDue: number;
     attentionSubscriptions: number;
     totalEmployees: number;
     totalCompanyAdmins: number;
@@ -22,6 +25,7 @@ type OverviewData = {
     companyActive: boolean;
     focalPersonName: string | null;
     focalPersonEmail: string | null;
+    subscriptionId: number | null;
     planName: string;
     status: string;
     billingPeriod: string;
@@ -62,8 +66,9 @@ export function SuperAdminOverview({
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState<number | null>(null);
 
-  useEffect(() => {
+  const load = () => {
     setLoading(true);
     fetch('/api/super-admin/overview', { cache: 'no-store' })
       .then(async r => {
@@ -73,7 +78,24 @@ export function SuperAdminOverview({
       })
       .catch(e => setError((e as Error).message))
       .finally(() => setLoading(false));
-  }, []);
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const updateSub = async (subId: number | null, payload: Record<string, unknown>) => {
+    if (!subId) return onNavigate('Companies & Billing');
+    setBusyId(subId);
+    try {
+      const r = await fetch('/api/super-admin/subscriptions', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: subId, ...payload }),
+      });
+      if (r.ok) load();
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   if (loading) {
     return <div className="panel" style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>Loading platform metrics…</div>;
@@ -110,7 +132,7 @@ export function SuperAdminOverview({
         <div>
           <p>Active Subscriptions</p>
           <strong className="positive">{kpis.activeSubscriptions}</strong>
-          <small>{kpis.trialSubscriptions} on trial · {kpis.attentionSubscriptions} need attention</small>
+          <small>{kpis.trialSubscriptions} trial · {kpis.expiredSubscriptions} expired · {kpis.renewalsDue} renewals due (7d)</small>
         </div>
         <div>
           <p>Est. Monthly Revenue (MRR)</p>
@@ -145,6 +167,7 @@ export function SuperAdminOverview({
                 <th>Employees</th>
                 <th>Admins</th>
                 <th>Renews / Ends</th>
+                <th>Account Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -171,10 +194,28 @@ export function SuperAdminOverview({
                   </td>
                   <td>{c.adminCount}</td>
                   <td>{c.endsAt || '—'}</td>
+                  <td>
+                    <div className="row-menu">
+                      {c.subscriptionId && (
+                        <button type="button" disabled={busyId === c.subscriptionId} onClick={() => updateSub(c.subscriptionId, { action: 'renew', recordPayment: true })}>
+                          Renew
+                        </button>
+                      )}
+                      {c.status === 'active' || c.status === 'trial' ? (
+                        <button type="button" className="danger-link" disabled={busyId === c.subscriptionId} onClick={() => updateSub(c.subscriptionId, { status: 'suspended' })}>
+                          Suspend
+                        </button>
+                      ) : (
+                        <button type="button" disabled={busyId === c.subscriptionId} onClick={() => updateSub(c.subscriptionId, { status: 'active' })}>
+                          Reactivate
+                        </button>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
               {!companies.length && (
-                <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#64748b' }}>No companies registered yet.</td></tr>
+                <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#64748b' }}>No companies registered yet.</td></tr>
               )}
             </tbody>
           </table>

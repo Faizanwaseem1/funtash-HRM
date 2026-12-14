@@ -19,7 +19,7 @@ const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 /** Pages a role can be given. Video Meetings and Users & Access are never grantable. */
 export const PAGES = [
   'Overview', 'Employees', 'Attendance', 'Payroll', 'Leave', 'Performance', 'Announcements',
-  'Companies', 'Designations', 'Holidays', 'Biometric Devices', 'Inventory',
+  'Companies', 'Designations', 'Holidays', 'Biometric Devices', 'Inventory', 'Reports',
 ] as const;
 export type Page = (typeof PAGES)[number];
 export const SUPER_ONLY_PAGES = ['Platform Overview', 'Subscriptions & Plans', 'Billing & Payments', 'Users & Access', 'Activity Log'] as const;
@@ -48,7 +48,7 @@ const RULE_LIST: Rule[] = [
   // Creating / resetting logins belongs to Users & Access (super admin only).
   { prefix: '/api/employees/send-logins', read: 'super', write: 'super' },
   { prefix: '/api/communications/broadcast', read: 'super', write: 'super' },
-  { prefix: '/api/employees/loans', read: P('Payroll', 'Employees'), write: P('Payroll', 'Employees') },
+  { prefix: '/api/employees/loans', read: P('Payroll'), write: P('Payroll') },
   { prefix: '/api/employees/files', read: P('Employees'), write: P('Employees') },
   { prefix: '/api/employees/documents', read: P('Employees'), write: P('Employees') },
   { prefix: '/api/employees/status-history', read: P('Employees'), write: P('Employees') },
@@ -65,7 +65,7 @@ const RULE_LIST: Rule[] = [
   { prefix: '/api/payroll', read: P('Payroll'), write: P('Payroll') },
 
   { prefix: '/api/leaves', read: P('Leave', 'Overview'), write: P('Leave') },
-  { prefix: '/api/performance', read: P('Performance', 'Employees', 'Overview'), write: P('Performance', 'Employees') },
+  { prefix: '/api/performance', read: P('Performance'), write: P('Performance') },
   { prefix: '/api/leave-types', read: P('Overview', 'Leave', 'Employees'), write: P('Leave') },
   { prefix: '/api/leave-balances', read: P('Leave'), write: P('Leave') },
   { prefix: '/api/leave-approvers', read: P('Leave'), write: P('Leave') },
@@ -78,7 +78,7 @@ const RULE_LIST: Rule[] = [
   // Own company's name/logo is shown on every admin page (always scoped to their company).
   { prefix: '/api/companies', read: ALL, write: P('Companies') },
   { prefix: '/api/email-sender', read: P('Companies'), write: P('Companies') },
-  { prefix: '/api/reports', read: P('Companies'), write: P('Companies') },
+  { prefix: '/api/reports', read: P('Reports'), write: P('Reports') },
   { prefix: '/api/settings', read: P('Overview', 'Companies', 'Attendance', 'Payroll'), write: P('Companies') },
 
   { prefix: '/api/designations', read: P('Designations', 'Employees', 'Payroll', 'Attendance', 'Overview'), write: P('Designations') },
@@ -86,9 +86,9 @@ const RULE_LIST: Rule[] = [
   // Employee portal "My Assets" is open (scoped to own employee_id in the route).
   { prefix: '/api/inventory/my', read: 'open', write: 'open' },
   // Allocate / return from Employees page (stock check + bulk allocate).
-  { prefix: '/api/inventory/allocations', read: P('Inventory', 'Employees'), write: P('Inventory', 'Employees') },
-  { prefix: '/api/inventory/stock', read: P('Inventory', 'Employees'), write: P('Inventory') },
-  { prefix: '/api/inventory', read: P('Inventory', 'Employees'), write: P('Inventory') },
+  { prefix: '/api/inventory/allocations', read: P('Inventory'), write: P('Inventory') },
+  { prefix: '/api/inventory/stock', read: P('Inventory'), write: P('Inventory') },
+  { prefix: '/api/inventory', read: P('Inventory'), write: P('Inventory') },
 ];
 const RULES = [...RULE_LIST].sort((a, b) => b.prefix.length - a.prefix.length);
 
@@ -115,33 +115,57 @@ export async function loadAccess(user: { id: number; role: string; companyId?: n
   if (user.role === 'super_admin') return { roleId: null, roleName: 'Super admin', pages: [...PAGES, ...SUPER_ONLY_PAGES], subscription: null, subscriptionBlocked: null };
   try {
     const row = await db().prepare(
-      `SELECT r.id, r.name, r.pages, COALESCE(u.company_id, e.company_id) AS eff_company_id FROM users u
+      `SELECT u.role AS user_role, u.access_role_id, r.id AS role_id, r.name AS role_name, r.pages AS role_pages,
+              COALESCE(u.company_id, e.company_id) AS eff_company_id
+         FROM users u
          LEFT JOIN employees e ON e.id = u.employee_id
-         JOIN access_roles r ON r.id = COALESCE(u.access_role_id, CASE WHEN u.role = 'company_admin'
+         LEFT JOIN access_roles r ON r.id = COALESCE(u.access_role_id, CASE WHEN u.role = 'company_admin'
               THEN (SELECT id FROM access_roles WHERE is_system = 1 ORDER BY id LIMIT 1) END)
         WHERE u.id = ?`,
-    ).bind(user.id).first<{ id: number; name: string; pages: string; eff_company_id: number | null }>();
+    ).bind(user.id).first<{
+      user_role: string;
+      access_role_id: number | null;
+      role_id: number | null;
+      role_name: string | null;
+      role_pages: string | null;
+      eff_company_id: number | null;
+    }>();
     if (!row) return { roleId: null, roleName: null, pages: [] };
-    let pages: string[] = [];
-    try { pages = (JSON.parse(row.pages) as string[]).filter(p => (PAGES as readonly string[]).includes(p)); } catch { /* empty */ }
 
     const effCompanyId = user.companyId ?? row.eff_company_id ?? null;
     const subscription = effCompanyId != null ? await loadCompanyEntitlement(effCompanyId) : null;
-    if (subscription) {
-      if (subscription.isBlocked) {
-        return {
-          roleId: Number(row.id),
-          roleName: row.name,
-          pages: [],
-          subscription,
-          subscriptionBlocked: subscription.blockReason || 'Company subscription is inactive.',
-        };
-      }
-      const planSet = new Set<string>(subscription.allowedPages);
-      pages = pages.filter(p => planSet.has(p));
+
+    if (subscription?.isBlocked) {
+      return {
+        roleId: row.role_id ? Number(row.role_id) : null,
+        roleName: row.role_name,
+        pages: [],
+        subscription,
+        subscriptionBlocked: subscription.blockReason || 'Company subscription is inactive.',
+      };
     }
 
-    return { roleId: Number(row.id), roleName: row.name, pages, subscription, subscriptionBlocked: null };
+    // A company_admin without an explicit custom sub-role receives all modules included in their active paid plan.
+    let pages: string[] = [];
+    if (row.user_role === 'company_admin' && row.access_role_id == null && subscription) {
+      pages = [...subscription.allowedPages];
+    } else {
+      try {
+        pages = (JSON.parse(row.role_pages || '[]') as string[]).filter(p => (PAGES as readonly string[]).includes(p));
+      } catch { /* empty */ }
+      if (subscription) {
+        const planSet = new Set<string>(subscription.allowedPages);
+        pages = pages.filter(p => planSet.has(p));
+      }
+    }
+
+    return {
+      roleId: row.role_id ? Number(row.role_id) : null,
+      roleName: row.role_name || (row.user_role === 'company_admin' ? 'Company admin' : null),
+      pages,
+      subscription,
+      subscriptionBlocked: null,
+    };
   } catch {
     // Migration 0028 not applied (or access_roles unreadable): fail closed.
     return { roleId: null, roleName: null, pages: [], setupMissing: true };

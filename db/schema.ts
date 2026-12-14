@@ -993,6 +993,7 @@ export const subscriptionPlans = mysqlTable('subscription_plans', {
   annualPrice: int('annual_price').notNull().default(0),
   currency: varchar('currency', { length: 10 }).notNull().default('PKR'),
   maxEmployees: int('max_employees').notNull().default(0), // 0 = unlimited
+  maxBranches: int('max_branches').notNull().default(0), // 0 = unlimited
   featuresJson: text('features_json').notNull(), // JSON array of enabled PAGES/modules
   isActive: boolean('is_active').notNull().default(true),
   sortOrder: int('sort_order').notNull().default(0),
@@ -1011,6 +1012,7 @@ export const companySubscriptions = mysqlTable('company_subscriptions', {
   startsAt: varchar('starts_at', { length: 32 }).notNull(),
   endsAt: varchar('ends_at', { length: 32 }).notNull(),
   autoRenew: boolean('auto_renew').notNull().default(true),
+  expiryReminderSentFor: varchar('expiry_reminder_sent_for', { length: 32 }),
   notes: text('notes'),
   createdAt: epochMs('created_at').notNull(),
   updatedAt: epochMs('updated_at').notNull(),

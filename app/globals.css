@@ -514,6 +514,13 @@ table tbody tr:hover {
   max-height: 90vh;
   overflow: hidden;
 }
+.modal > form:not(.modal-body) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
 .modal-header {
   flex-shrink: 0;
   background: #fff;

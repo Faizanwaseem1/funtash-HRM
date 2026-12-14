@@ -437,6 +437,24 @@ export default function Home() {
     return <Login onLogin={handleLogin} />;
   }
 
+  // Block expired / suspended companies (for both admins and employees) while preserving all DB records.
+  if (!isSuper && session?.subscription?.isBlocked) {
+    return (
+      <main style={{ minHeight: '100vh', background: '#f8fafc', display: 'grid', placeItems: 'center', padding: 24 }}>
+        <div className="panel" style={{ maxWidth: 520, width: '100%', padding: 32, textAlign: 'center' }}>
+          <h2 style={{ margin: '0 0 8px', color: '#b91c1c' }}>Subscription Access Paused</h2>
+          <p style={{ margin: '0 0 10px', color: '#475569', fontSize: 13.5, lineHeight: 1.55 }}>
+            {session.subscription.blockReason || 'Your company subscription is inactive. Please contact your Super Admin.'}
+          </p>
+          <p style={{ margin: '0 0 18px', color: '#64748b', fontSize: 12 }}>
+            All your company and employee data is safely preserved and will be restored immediately upon renewal.
+          </p>
+          <button type="button" className="secondary-btn" onClick={handleLogout}>Sign Out</button>
+        </div>
+      </main>
+    );
+  }
+
   // If logged in as an Employee, render dedicated Employee Self-Service Portal
   if (session.role === 'employee' && !inAdminPanel) {
     return (
@@ -750,7 +768,22 @@ export default function Home() {
               <button type="button" className="secondary-btn" onClick={handleLogout}>Sign Out</button>
             </div>
           ) : inAdminPanel && !pageAllowed(active) ? (
-            <div style={{ padding: 60, textAlign: 'center', color: '#64748b', fontSize: 14 }}>{accessReady ? 'Opening…' : 'Checking your access…'}</div>
+            accessReady ? (
+              <div className="panel" style={{ maxWidth: 520, margin: '48px auto', padding: 32, textAlign: 'center' }}>
+                <h2 style={{ margin: '0 0 8px', color: '#0f172a' }}>Module Not Included in Your Plan</h2>
+                <p style={{ margin: '0 0 18px', color: '#475569', fontSize: 13.5 }}>
+                  <strong>{active}</strong> is not included in your <strong>{session?.subscription?.planName || 'current'}</strong> subscription plan.
+                  Please contact your Super Admin to upgrade.
+                </p>
+                {session?.pages && session.pages.length > 0 && (
+                  <button type="button" className="primary-btn" onClick={() => setActive(session.pages![0])}>
+                    Go to {session.pages[0]}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div style={{ padding: 60, textAlign: 'center', color: '#64748b', fontSize: 14 }}>Checking your access…</div>
+            )
           ) : <>
           {active === 'Platform Overview' && isSuper && <SuperAdminOverview onNavigate={navigate} />}
           {active === 'Companies & Billing' && isSuper && (

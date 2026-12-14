@@ -36,7 +36,7 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
     .prepare(
       `SELECT s.id AS sub_id, s.plan_id, s.status, s.billing_period, s.price, s.currency,
               s.starts_at, s.ends_at,
-              p.code AS plan_code, p.name AS plan_name, p.max_employees, p.features_json, p.is_active AS plan_active
+              p.code AS plan_code, p.name AS plan_name, p.max_employees, p.max_branches, p.features_json, p.is_active AS plan_active
          FROM company_subscriptions s
          JOIN subscription_plans p ON p.id = s.plan_id
         WHERE s.company_id = ?
@@ -56,6 +56,7 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
       plan_code: string;
       plan_name: string;
       max_employees: number;
+      max_branches: number;
       features_json: string;
       plan_active: number;
     }>()
@@ -76,6 +77,7 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
       startsAt: null,
       endsAt: null,
       maxEmployees: 0,
+      maxBranches: 0,
       allowedPages: [],
       isBlocked: true,
       blockReason: 'No active subscription plan is assigned to this company. Contact the Super Admin.',
@@ -110,6 +112,7 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
     startsAt: row.starts_at,
     endsAt: row.ends_at,
     maxEmployees: Number(row.max_employees ?? 0),
+    maxBranches: Number(row.max_branches ?? 0),
     allowedPages: features,
     isBlocked: !isPaidOrTrial,
     blockReason,
@@ -133,6 +136,29 @@ export async function checkEmployeeLimit(companyId: number): Promise<{ allowed: 
     allowed: current < ent.maxEmployees,
     current,
     max: ent.maxEmployees,
+    planName: ent.planName,
+  };
+}
+
+export async function checkBranchLimit(companyId: number, branchName: string | null | undefined): Promise<{ allowed: boolean; current: number; max: number; planName: string | null }> {
+  const b = String(branchName || '').trim();
+  const ent = await loadCompanyEntitlement(companyId);
+  if (!ent || ent.isBlocked) {
+    return { allowed: false, current: 0, max: ent?.maxBranches ?? 0, planName: ent?.planName ?? null };
+  }
+  if (!b || !ent.maxBranches || ent.maxBranches <= 0) {
+    return { allowed: true, current: 0, max: ent.maxBranches, planName: ent.planName };
+  }
+  const rows = await db()
+    .prepare(`SELECT DISTINCT lower(TRIM(branch)) AS b FROM employees WHERE company_id = ? AND branch IS NOT NULL AND TRIM(branch) != ''`)
+    .bind(companyId)
+    .all<{ b: string }>();
+  const existing = new Set((rows.results || []).map(r => r.b));
+  const allowed = existing.has(b.toLowerCase()) || existing.size < ent.maxBranches;
+  return {
+    allowed,
+    current: existing.size,
+    max: ent.maxBranches,
     planName: ent.planName,
   };
 }

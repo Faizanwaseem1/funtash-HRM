@@ -9,7 +9,7 @@ import { employeeOnDeviceCondition, readDeviceFilter } from '@/app/lib/biometric
 import { readInactivation, recordStatusChange } from '@/app/lib/employees/inactivation';
 import { heldAssets } from '@/app/lib/inventory/queries';
 import { getNationalIdConfig } from '@/app/lib/employees/national-id';
-import { checkEmployeeLimit } from '@/app/lib/saas/plans';
+import { checkBranchLimit, checkEmployeeLimit } from '@/app/lib/saas/plans';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
@@ -233,6 +233,13 @@ export async function POST(request: Request) {
       if (!limit.allowed) {
         return NextResponse.json(
           { error: `Employee limit reached for your ${limit.planName || 'current'} plan (${limit.current}/${limit.max} active employees). Please upgrade your subscription.` },
+          { status: 403 },
+        );
+      }
+      const bLimit = await checkBranchLimit(companyId, data.branch);
+      if (!bLimit.allowed) {
+        return NextResponse.json(
+          { error: `Branch limit reached for your ${bLimit.planName || 'current'} plan (${bLimit.current}/${bLimit.max} branches). Please upgrade your subscription.` },
           { status: 403 },
         );
       }

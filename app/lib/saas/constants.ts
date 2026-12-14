@@ -1,6 +1,6 @@
 export const PLAN_PAGES = [
   'Overview', 'Employees', 'Attendance', 'Payroll', 'Leave', 'Performance', 'Announcements',
-  'Companies', 'Designations', 'Holidays', 'Biometric Devices', 'Inventory',
+  'Companies', 'Designations', 'Holidays', 'Biometric Devices', 'Inventory', 'Reports',
 ] as const;
 export type PlanPage = (typeof PLAN_PAGES)[number];
 
@@ -21,6 +21,7 @@ export const PLAN_MODULES: { key: PlanPage; label: string; group: 'Core HR' | 'P
   { key: 'Payroll', label: 'Payroll & Deductions', group: 'Payroll & Growth' },
   { key: 'Performance', label: 'Performance & KPIs', group: 'Payroll & Growth' },
   { key: 'Announcements', label: 'Announcements & Emails', group: 'Payroll & Growth' },
+  { key: 'Reports', label: 'Advanced Reporting (EOD & Analytics)', group: 'Payroll & Growth' },
   { key: 'Companies', label: 'Company Settings', group: 'Setup & Hardware' },
   { key: 'Designations', label: 'Designations & Roles', group: 'Setup & Hardware' },
   { key: 'Holidays', label: 'Holiday Calendar', group: 'Setup & Hardware' },
@@ -42,6 +43,7 @@ export type CompanyEntitlement = {
   startsAt: string | null;
   endsAt: string | null;
   maxEmployees: number; // 0 = unlimited
+  maxBranches: number; // 0 = unlimited
   allowedPages: PlanPage[];
   isBlocked: boolean;
   blockReason: string | null;

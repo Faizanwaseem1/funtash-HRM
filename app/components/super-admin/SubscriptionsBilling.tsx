@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import type { PlanItem } from './PlansManager';
-import { BILLING_PERIODS, PAYMENT_METHODS, PAYMENT_STATUSES, SUBSCRIPTION_STATUSES } from '@/app/lib/saas/constants';
+import { BILLING_PERIODS, PAYMENT_METHODS, PAYMENT_STATUSES, SUBSCRIPTION_STATUSES, addBillingPeriod, type BillingPeriod } from '@/app/lib/saas/constants';
 
 type SubRow = {
   companyId: number;
@@ -23,6 +23,7 @@ type SubRow = {
   autoRenew: boolean;
   notes: string;
   maxEmployees: number;
+  maxBranches: number;
   activeEmployees: number;
   admins: { id: number; email: string; displayName: string | null; isActive: boolean }[];
 };
@@ -44,6 +45,31 @@ type PaymentRow = {
   periodEnd: string | null;
   notes: string;
 };
+
+type ShareCredentials = {
+  companyName: string;
+  email: string;
+  password: string;
+  planName: string;
+  billingPeriod: string;
+  price: number;
+  currency: string;
+  status: string;
+  startsAt: string;
+  endsAt: string;
+  mustChangePassword: boolean;
+};
+
+function generateStrongPassword() {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghjkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const all = upper + lower + digits + '!@#$';
+  const pick = (s: string) => s[Math.floor(Math.random() * s.length)];
+  const chars = [pick(upper), pick(upper), pick(lower), pick(lower), pick(digits), pick(digits)];
+  for (let i = 0; i < 6; i++) chars.push(pick(all));
+  return chars.sort(() => Math.random() - 0.5).join('');
+}
 
 function badgeClass(s: string) {
   if (s === 'active' || s === 'paid') return 'active';
@@ -72,6 +98,7 @@ export function SubscriptionsBilling({
     billingPeriod: string;
     status: string;
     price: string;
+    endsAt: string;
     recordPayment: boolean;
     paymentMethod: string;
     referenceNo: string;
@@ -100,24 +127,52 @@ export function SubscriptionsBilling({
     password: string;
   } | null>(null);
 
+  const [onboardModal, setOnboardModal] = useState<{
+    companyMode: 'new' | 'existing';
+    companyId: number;
+    companyName: string;
+    phone: string;
+    address: string;
+    website: string;
+    displayName: string;
+    email: string;
+    password: string;
+    mustChangePassword: boolean;
+    planId: number;
+    billingPeriod: string;
+    status: string;
+    startsAt: string;
+    endsAt: string;
+    recordPayment: boolean;
+    paymentMethod: string;
+    referenceNo: string;
+  } | null>(null);
+  const [onboardError, setOnboardError] = useState('');
+  const [sharedCreds, setSharedCreds] = useState<ShareCredentials | null>(null);
+  const [expiringCount, setExpiringCount] = useState(0);
+  const [sendingReminders, setSendingReminders] = useState(false);
+
   const [saving, setSaving] = useState(false);
 
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [sRes, pRes, payRes] = await Promise.all([
+      const [sRes, pRes, payRes, remRes] = await Promise.all([
         fetch('/api/super-admin/subscriptions', { cache: 'no-store' }),
         fetch('/api/super-admin/plans', { cache: 'no-store' }),
         fetch('/api/super-admin/payments', { cache: 'no-store' }),
+        fetch('/api/super-admin/subscriptions/reminders?days=5', { cache: 'no-store' }),
       ]);
-      const [sD, pD, payD] = await Promise.all([
+      const [sD, pD, payD, remD] = await Promise.all([
         sRes.json() as Promise<{ subscriptions?: SubRow[] }>,
         pRes.json() as Promise<{ plans?: PlanItem[] }>,
         payRes.json() as Promise<{ payments?: PaymentRow[] }>,
+        remRes.json().catch(() => ({ expiring: [] })) as Promise<{ expiring?: { alreadyReminded?: boolean }[] }>,
       ]);
       setSubs(sD.subscriptions || []);
       setPlans(pD.plans || []);
       setPayments(payD.payments || []);
+      setExpiringCount((remD.expiring || []).filter(x => !x.alreadyReminded).length);
     } finally {
       setLoading(false);
     }
@@ -134,6 +189,7 @@ export function SubscriptionsBilling({
       billingPeriod: row.billingPeriod || 'monthly',
       status: row.status === 'none' ? 'active' : row.status,
       price: '',
+      endsAt: row.endsAt || '',
       recordPayment: true,
       paymentMethod: 'bank_transfer',
       referenceNo: '',
@@ -159,6 +215,19 @@ export function SubscriptionsBilling({
     } finally {
       setSaving(false);
     }
+  };
+
+  const quickRenew = async (row: SubRow) => {
+    if (!row.subscriptionId) return openAssign(row);
+    const r = await fetch('/api/super-admin/subscriptions', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: row.subscriptionId, action: 'renew', recordPayment: true }),
+    });
+    const d = (await r.json()) as { endsAt?: string; error?: string };
+    if (!r.ok) return flash(d.error || 'Could not renew subscription.');
+    flash(`${row.companyName} renewed until ${d.endsAt}.`);
+    await loadAll();
   };
 
   const quickStatus = async (row: SubRow, nextStatus: string) => {
@@ -220,6 +289,92 @@ export function SubscriptionsBilling({
     }
   };
 
+  const openOnboard = () => {
+    const firstPlan = plans.find(p => p.isActive) || plans[0];
+    const today = new Date().toISOString().slice(0, 10);
+    setOnboardError('');
+    setSharedCreds(null);
+    setOnboardModal({
+      companyMode: 'new',
+      companyId: subs[0]?.companyId || 0,
+      companyName: '',
+      phone: '',
+      address: '',
+      website: '',
+      displayName: '',
+      email: '',
+      password: generateStrongPassword(),
+      mustChangePassword: true,
+      planId: firstPlan?.id || 0,
+      billingPeriod: 'monthly',
+      status: 'active',
+      startsAt: today,
+      endsAt: addBillingPeriod(today, 'monthly'),
+      recordPayment: true,
+      paymentMethod: 'bank_transfer',
+      referenceNo: '',
+    });
+  };
+
+  const submitOnboard = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!onboardModal) return;
+    setOnboardError('');
+    setSaving(true);
+    try {
+      const r = await fetch('/api/super-admin/onboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(onboardModal),
+      });
+      const d = (await r.json()) as { credentials?: ShareCredentials; error?: string };
+      if (!r.ok) {
+        setOnboardError(d.error || 'Could not create subscriber.');
+        return;
+      }
+      flash(`Subscriber account created for ${d.credentials?.companyName || 'buyer'}.`);
+      setOnboardModal(null);
+      if (d.credentials) setSharedCreds(d.credentials);
+      await loadAll();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const sendFiveDayReminders = async () => {
+    setSendingReminders(true);
+    try {
+      const r = await fetch('/api/super-admin/subscriptions/reminders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ days: 5 }),
+      });
+      const d = (await r.json()) as { processed?: number; results?: { sent: number; failed: number; companyName: string }[]; error?: string };
+      if (!r.ok) return flash(d.error || 'Could not send expiry reminders.');
+      const sentTotal = (d.results || []).reduce((acc, x) => acc + x.sent, 0);
+      flash(d.processed ? `Processed ${d.processed} expiring tenant(s): ${sentTotal} email(s) sent.` : 'No pending 5-day expiry reminders.');
+      await loadAll();
+    } finally {
+      setSendingReminders(false);
+    }
+  };
+
+  const buildInviteText = (c: ShareCredentials) => {
+    const url = typeof window !== 'undefined' ? window.location.origin : '';
+    return [
+      `Welcome to HRM Portal — ${c.companyName}`,
+      ``,
+      `Your ${c.planName} (${c.billingPeriod}) subscription is ${c.status} (valid until ${c.endsAt}).`,
+      ``,
+      `Login URL: ${url}`,
+      `Email: ${c.email}`,
+      `Password: ${c.password}`,
+      c.mustChangePassword ? `(You will be asked to set a new password on first login.)` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div className="page-head" style={{ marginBottom: 0 }}>
@@ -227,9 +382,17 @@ export function SubscriptionsBilling({
           <h1>Companies, Subscriptions & Billing</h1>
           <p>Assign paid plans, manage Company Admins, handle upgrades/downgrades, and track payments</p>
         </div>
-        <button type="button" className="primary-btn" onClick={onNewCompany}>
-          + Register Company
-        </button>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button type="button" className="secondary-btn" disabled={sendingReminders} onClick={sendFiveDayReminders}>
+            {sendingReminders ? 'Sending…' : `Send 5-Day Expiry Reminders${expiringCount > 0 ? ` (${expiringCount})` : ''}`}
+          </button>
+          <button type="button" className="secondary-btn" onClick={onNewCompany}>
+            + Register Company
+          </button>
+          <button type="button" className="primary-btn" onClick={openOnboard}>
+            + New Subscriber & Login
+          </button>
+        </div>
       </div>
 
       <div className="tabs">
@@ -288,7 +451,9 @@ export function SubscriptionsBilling({
                     </td>
                     <td>
                       <strong>{s.planName || 'No Plan'}</strong>
-                      <small>{s.activeEmployees}{s.maxEmployees > 0 ? ` / ${s.maxEmployees} emp` : ' emp (Unlimited)'}</small>
+                      <small>
+                        {s.activeEmployees}{s.maxEmployees > 0 ? ` / ${s.maxEmployees}` : ''} emp · {s.maxBranches > 0 ? `${s.maxBranches} branches` : 'Unlimited branches'}
+                      </small>
                     </td>
                     <td>
                       <span className={`status-pill ${badgeClass(s.status)}`}>{s.status}</span>
@@ -303,6 +468,9 @@ export function SubscriptionsBilling({
                     <td>
                       <div className="row-menu" style={{ flexWrap: 'wrap' }}>
                         <button type="button" onClick={() => openAssign(s)}>Change Plan</button>
+                        {s.subscriptionId && (
+                          <button type="button" onClick={() => quickRenew(s)}>Renew</button>
+                        )}
                         {s.subscriptionId && (
                           <button
                             type="button"
@@ -420,6 +588,10 @@ export function SubscriptionsBilling({
                     <input type="number" min={0} placeholder="Use plan default" value={assignModal.price} onChange={e => setAssignModal({ ...assignModal, price: e.target.value })} />
                   </label>
                   <label className="field">
+                    <span>Expiry / End Date (optional)</span>
+                    <input type="date" value={assignModal.endsAt} onChange={e => setAssignModal({ ...assignModal, endsAt: e.target.value })} />
+                  </label>
+                  <label className="field">
                     <span>Payment Reference</span>
                     <input type="text" placeholder="e.g. TXN-98421" value={assignModal.referenceNo} onChange={e => setAssignModal({ ...assignModal, referenceNo: e.target.value })} />
                   </label>
@@ -522,6 +694,324 @@ export function SubscriptionsBilling({
                 <button type="submit" className="primary-btn" disabled={saving}>{saving ? 'Creating…' : 'Create Company Admin'}</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {onboardModal && (
+        <div className="modal-backdrop" onClick={() => setOnboardModal(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 660 }}>
+            <div className="modal-header">
+              <div>
+                <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: '#2563eb', textTransform: 'uppercase' }}>Buyer Onboarding</p>
+                <h2>Create Subscriber Login & Package</h2>
+              </div>
+              <button type="button" className="modal-close-btn" onClick={() => setOnboardModal(null)}>✕</button>
+            </div>
+            <form onSubmit={submitOnboard}>
+              <div className="modal-body">
+                {onboardError && (
+                  <div style={{ marginBottom: 12, padding: '9px 12px', background: '#fef2f2', color: '#b91c1c', borderRadius: 8, fontSize: 12.5 }}>
+                    {onboardError}
+                  </div>
+                )}
+                <div className="form-grid">
+                  <div className="field wide">
+                    <span>Company *</span>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                      {(['new', 'existing'] as const).map(m => (
+                        <label
+                          key={m}
+                          className="check-row"
+                          style={{
+                            cursor: 'pointer',
+                            padding: '6px 12px',
+                            borderRadius: 8,
+                            border: `1px solid ${onboardModal.companyMode === m ? '#2563eb' : '#cbd5e1'}`,
+                            background: onboardModal.companyMode === m ? '#eff6ff' : '#fff',
+                            color: onboardModal.companyMode === m ? '#1d4ed8' : '#334155',
+                            fontSize: 12.5,
+                            fontWeight: onboardModal.companyMode === m ? 600 : 500,
+                          }}
+                        >
+                          <input
+                            type="radio"
+                            name="companyMode"
+                            checked={onboardModal.companyMode === m}
+                            onChange={() => setOnboardModal({ ...onboardModal, companyMode: m })}
+                          />
+                          <span style={{ fontSize: 'inherit', fontWeight: 'inherit', color: 'inherit' }}>
+                            {m === 'new' ? 'Create New Company' : 'Existing Company'}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  {onboardModal.companyMode === 'new' ? (
+                    <>
+                      <label className="field">
+                        <span>Company Name *</span>
+                        <input
+                          type="text"
+                          required
+                          value={onboardModal.companyName}
+                          onChange={e => setOnboardModal({ ...onboardModal, companyName: e.target.value })}
+                          placeholder="e.g. Acme Pvt Ltd"
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Company Phone</span>
+                        <input
+                          type="text"
+                          value={onboardModal.phone}
+                          onChange={e => setOnboardModal({ ...onboardModal, phone: e.target.value })}
+                          placeholder="+92 300 0000000"
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Company Address</span>
+                        <input
+                          type="text"
+                          value={onboardModal.address}
+                          onChange={e => setOnboardModal({ ...onboardModal, address: e.target.value })}
+                          placeholder="City, Country"
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Website (optional)</span>
+                        <input
+                          type="text"
+                          value={onboardModal.website}
+                          onChange={e => setOnboardModal({ ...onboardModal, website: e.target.value })}
+                          placeholder="https://company.com"
+                        />
+                      </label>
+                    </>
+                  ) : (
+                    <label className="field wide">
+                      <span>Select Company *</span>
+                      <select
+                        value={onboardModal.companyId}
+                        onChange={e => setOnboardModal({ ...onboardModal, companyId: Number(e.target.value) })}
+                      >
+                        {subs.map(s => (
+                          <option key={s.companyId} value={s.companyId}>{s.companyName}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  <label className="field">
+                    <span>Buyer / Admin Name</span>
+                    <input
+                      type="text"
+                      value={onboardModal.displayName}
+                      onChange={e => setOnboardModal({ ...onboardModal, displayName: e.target.value })}
+                      placeholder="e.g. Ali Raza"
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Login Email *</span>
+                    <input
+                      type="email"
+                      required
+                      value={onboardModal.email}
+                      onChange={e => setOnboardModal({ ...onboardModal, email: e.target.value })}
+                      placeholder="buyer@company.com"
+                    />
+                  </label>
+                  <label className="field wide">
+                    <span>Initial Password * (min 10 chars, upper + lower + digit)</span>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input
+                        type="text"
+                        required
+                        minLength={10}
+                        style={{ flex: 1, fontFamily: 'monospace' }}
+                        value={onboardModal.password}
+                        onChange={e => setOnboardModal({ ...onboardModal, password: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={() => setOnboardModal({ ...onboardModal, password: generateStrongPassword() })}
+                      >
+                        Generate
+                      </button>
+                    </div>
+                  </label>
+
+                  <label className="field wide">
+                    <span>Subscription Package (Plan) *</span>
+                    <select
+                      value={onboardModal.planId}
+                      onChange={e => setOnboardModal({ ...onboardModal, planId: Number(e.target.value) })}
+                    >
+                      {plans.filter(p => p.isActive).map(p => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} — {p.currency} {p.monthlyPrice.toLocaleString()}/mo · {p.maxEmployees > 0 ? `${p.maxEmployees} employees` : 'Unlimited employees'} ({p.features.length} modules)
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>Billing Period</span>
+                    <select
+                      value={onboardModal.billingPeriod}
+                      onChange={e => {
+                        const bp = e.target.value as BillingPeriod;
+                        setOnboardModal({
+                          ...onboardModal,
+                          billingPeriod: bp,
+                          endsAt: addBillingPeriod(onboardModal.startsAt, bp),
+                        });
+                      }}
+                    >
+                      {BILLING_PERIODS.map(bp => <option key={bp} value={bp}>{bp}</option>)}
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>Subscription Status</span>
+                    <select
+                      value={onboardModal.status}
+                      onChange={e => setOnboardModal({ ...onboardModal, status: e.target.value })}
+                    >
+                      <option value="active">active (Paid)</option>
+                      <option value="trial">trial</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>Start Date *</span>
+                    <input
+                      type="date"
+                      required
+                      value={onboardModal.startsAt}
+                      onChange={e => {
+                        const s = e.target.value;
+                        setOnboardModal({
+                          ...onboardModal,
+                          startsAt: s,
+                          endsAt: addBillingPeriod(s, onboardModal.billingPeriod as BillingPeriod),
+                        });
+                      }}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Expiry Date *</span>
+                    <input
+                      type="date"
+                      required
+                      value={onboardModal.endsAt}
+                      onChange={e => setOnboardModal({ ...onboardModal, endsAt: e.target.value })}
+                    />
+                  </label>
+
+                  <label className="check-row" style={{ cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={onboardModal.mustChangePassword}
+                      onChange={e => setOnboardModal({ ...onboardModal, mustChangePassword: e.target.checked })}
+                    />
+                    <span>Require password change on first login</span>
+                  </label>
+                  <label className="check-row" style={{ cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={onboardModal.recordPayment}
+                      onChange={e => setOnboardModal({ ...onboardModal, recordPayment: e.target.checked })}
+                    />
+                    <span>Record initial payment now</span>
+                  </label>
+
+                  {onboardModal.recordPayment && (
+                    <>
+                      <label className="field">
+                        <span>Payment Method</span>
+                        <select
+                          value={onboardModal.paymentMethod}
+                          onChange={e => setOnboardModal({ ...onboardModal, paymentMethod: e.target.value })}
+                        >
+                          {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>)}
+                        </select>
+                      </label>
+                      <label className="field">
+                        <span>Payment Reference / Receipt</span>
+                        <input
+                          type="text"
+                          value={onboardModal.referenceNo}
+                          onChange={e => setOnboardModal({ ...onboardModal, referenceNo: e.target.value })}
+                          placeholder="e.g. TXN-1042"
+                        />
+                      </label>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="secondary-btn" onClick={() => setOnboardModal(null)}>Cancel</button>
+                <button type="submit" className="primary-btn" disabled={saving}>
+                  {saving ? 'Provisioning…' : 'Create Login & Activate Plan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {sharedCreds && (
+        <div className="modal-backdrop" onClick={() => setSharedCreds(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 520 }}>
+            <div className="modal-header">
+              <div>
+                <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: '#15803d', textTransform: 'uppercase' }}>Account Provisioned</p>
+                <h2>Share Login with {sharedCreds.companyName}</h2>
+              </div>
+              <button type="button" className="modal-close-btn" onClick={() => setSharedCreds(null)}>✕</button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, padding: 14, fontSize: 13, color: '#166534' }}>
+                <strong>{sharedCreds.planName}</strong> plan ({sharedCreds.billingPeriod}) is <strong>{sharedCreds.status}</strong> until <strong>{sharedCreds.endsAt}</strong>.
+              </div>
+
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, display: 'grid', gap: 8, fontSize: 13 }}>
+                <div><span style={{ color: '#64748b' }}>Login URL:</span> <strong>{typeof window !== 'undefined' ? window.location.origin : ''}</strong></div>
+                <div><span style={{ color: '#64748b' }}>Email:</span> <strong>{sharedCreds.email}</strong></div>
+                <div><span style={{ color: '#64748b' }}>Password:</span> <code style={{ background: '#e2e8f0', padding: '2px 7px', borderRadius: 5, fontWeight: 700 }}>{sharedCreds.password}</code></div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(buildInviteText(sharedCreds));
+                    flash('Login invite copied to clipboard.');
+                  }}
+                >
+                  Copy Invite Message
+                </button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(buildInviteText(sharedCreds))}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="secondary-btn"
+                  style={{ textDecoration: 'none' }}
+                >
+                  Share on WhatsApp
+                </a>
+                <a
+                  href={`mailto:${encodeURIComponent(sharedCreds.email)}?subject=${encodeURIComponent(`Your HRM Portal Login — ${sharedCreds.companyName}`)}&body=${encodeURIComponent(buildInviteText(sharedCreds))}`}
+                  className="secondary-btn"
+                  style={{ textDecoration: 'none' }}
+                >
+                  Send via Email
+                </a>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="secondary-btn" onClick={() => setSharedCreds(null)}>Done</button>
+            </div>
           </div>
         </div>
       )}

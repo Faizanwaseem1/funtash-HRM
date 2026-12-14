@@ -23,7 +23,7 @@ export async function GET(req: Request) {
                 c.focal_person_name, c.focal_person_email, c.phone, c.address,
                 s.id AS sub_id, s.plan_id, s.status AS sub_status, s.billing_period, s.price, s.currency,
                 s.starts_at, s.ends_at, s.auto_renew, s.notes,
-                p.name AS plan_name, p.code AS plan_code, p.max_employees, p.features_json,
+                p.name AS plan_name, p.code AS plan_code, p.max_employees, p.max_branches, p.features_json,
                 (SELECT COUNT(*) FROM employees e WHERE e.company_id = c.id AND lower(e.status) NOT IN ('terminated','resigned','inactive')) AS active_employees
            FROM companies c
            LEFT JOIN company_subscriptions s ON s.id = (
@@ -80,6 +80,7 @@ export async function GET(req: Request) {
       autoRenew: Boolean(r.auto_renew),
       notes: r.notes ? String(r.notes) : '',
       maxEmployees: Number(r.max_employees ?? 0),
+      maxBranches: Number(r.max_branches ?? 0),
       activeEmployees: Number(r.active_employees ?? 0),
       features: parsePlanFeatures(r.features_json),
       admins: adminsByCompany.get(cid) || [],
@@ -190,6 +191,46 @@ export async function PATCH(req: Request) {
 
   const existing = await db().prepare('SELECT * FROM company_subscriptions WHERE id = ?').bind(id).first<Record<string, unknown>>();
   if (!existing) return NextResponse.json({ error: 'Subscription not found.' }, { status: 404 });
+
+  if (body.action === 'renew') {
+    const today = new Date().toISOString().slice(0, 10);
+    const curEnd = String(existing.ends_at || today);
+    const baseDate = curEnd > today ? curEnd : today;
+    const period = (String(existing.billing_period || 'monthly') as BillingPeriod);
+    const nextEnd = addBillingPeriod(baseDate, period);
+    const now = Date.now();
+    await db()
+      .prepare('UPDATE company_subscriptions SET status = ?, ends_at = ?, updated_at = ? WHERE id = ?')
+      .bind('active', nextEnd, now, id)
+      .run();
+
+    const price = Number(existing.price ?? 0);
+    if (body.recordPayment === true && price > 0) {
+      await db()
+        .prepare(
+          `INSERT INTO subscription_payments
+           (company_id, subscription_id, plan_id, amount, currency, status, payment_method, reference_no, paid_at, period_start, period_end, notes, recorded_by, created_at)
+           VALUES (?, ?, ?, ?, ?, 'paid', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          Number(existing.company_id),
+          id,
+          Number(existing.plan_id),
+          price,
+          String(existing.currency || 'PKR'),
+          String(body.paymentMethod || 'bank_transfer'),
+          String(body.referenceNo || '').trim() || null,
+          today,
+          baseDate,
+          nextEnd,
+          `Subscription renewed (${period})`,
+          guard.ctx.user.id,
+          now,
+        )
+        .run();
+    }
+    return NextResponse.json({ ok: true, endsAt: nextEnd });
+  }
 
   const status = body.status && SUBSCRIPTION_STATUSES.includes(String(body.status) as (typeof SUBSCRIPTION_STATUSES)[number])
     ? String(body.status)

@@ -38,6 +38,7 @@ export async function GET(req: Request) {
       annualPrice: Number(r.annual_price ?? 0),
       currency: String(r.currency || 'PKR'),
       maxEmployees: Number(r.max_employees ?? 0),
+      maxBranches: Number(r.max_branches ?? 0),
       features: parsePlanFeatures(r.features_json),
       isActive: Boolean(r.is_active),
       sortOrder: Number(r.sort_order ?? 0),
@@ -70,8 +71,8 @@ export async function POST(req: Request) {
   const res = await db()
     .prepare(
       `INSERT INTO subscription_plans
-       (code, name, description, monthly_price, quarterly_price, annual_price, currency, max_employees, features_json, is_active, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (code, name, description, monthly_price, quarterly_price, annual_price, currency, max_employees, max_branches, features_json, is_active, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       code,
@@ -82,6 +83,7 @@ export async function POST(req: Request) {
       Math.max(0, Math.round(Number(body.annualPrice ?? 0) || 0)),
       String(body.currency || 'PKR').trim().toUpperCase().slice(0, 10) || 'PKR',
       Math.max(0, Math.round(Number(body.maxEmployees ?? 0) || 0)),
+      Math.max(0, Math.round(Number(body.maxBranches ?? 0) || 0)),
       JSON.stringify(features),
       body.isActive === false ? 0 : 1,
       Math.round(Number(body.sortOrder ?? 0) || 0),
@@ -113,7 +115,7 @@ export async function PUT(req: Request) {
     .prepare(
       `UPDATE subscription_plans
           SET name = ?, description = ?, monthly_price = ?, quarterly_price = ?, annual_price = ?,
-              currency = ?, max_employees = ?, features_json = ?, is_active = ?, sort_order = ?, updated_at = ?
+              currency = ?, max_employees = ?, max_branches = ?, features_json = ?, is_active = ?, sort_order = ?, updated_at = ?
         WHERE id = ?`,
     )
     .bind(
@@ -124,12 +126,29 @@ export async function PUT(req: Request) {
       Math.max(0, Math.round(Number(body.annualPrice ?? 0) || 0)),
       String(body.currency || 'PKR').trim().toUpperCase().slice(0, 10) || 'PKR',
       Math.max(0, Math.round(Number(body.maxEmployees ?? 0) || 0)),
+      Math.max(0, Math.round(Number(body.maxBranches ?? 0) || 0)),
       JSON.stringify(features),
       body.isActive === false ? 0 : 1,
       Math.round(Number(body.sortOrder ?? 0) || 0),
       now,
       id,
     )
+    .run();
+
+  return NextResponse.json({ ok: true });
+}
+
+export async function PATCH(req: Request) {
+  const guard = await requireAuth(req, { roles: ['super_admin'], skipCsrf: true });
+  if (!guard.ok) return guard.response;
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const id = Number(body.id);
+  if (!id) return NextResponse.json({ error: 'Plan id is required.' }, { status: 400 });
+
+  await db()
+    .prepare('UPDATE subscription_plans SET is_active = ?, updated_at = ? WHERE id = ?')
+    .bind(body.isActive ? 1 : 0, Date.now(), id)
     .run();
 
   return NextResponse.json({ ok: true });
