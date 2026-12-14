@@ -156,7 +156,7 @@ function toSettings(row: Record<string, unknown>): EodSettings {
 export async function listSettings(db: DbClient, scope: number | null): Promise<EodSettings[]> {
   const rows = await db.prepare(
     `SELECT c.id, c.name AS company_name, s.company_id, s.enabled, s.send_time, s.send_time_2, s.timezone,
-            (SELECT json_group_array(email) FROM (SELECT r.email FROM eod_report_recipients r WHERE r.company_id = c.id ORDER BY r.id)) AS recipients,
+            COALESCE((SELECT CONCAT('[', GROUP_CONCAT(JSON_QUOTE(r.email) ORDER BY r.id SEPARATOR ','), ']') FROM eod_report_recipients r WHERE r.company_id = c.id), '[]') AS recipients,
             s.send_on_non_working_days, s.updated_by, s.updated_at
        FROM companies c LEFT JOIN eod_report_settings s ON s.company_id = c.id
       WHERE c.is_active = 1${scope != null ? ' AND c.id = ?' : ''}
@@ -168,7 +168,7 @@ export async function listSettings(db: DbClient, scope: number | null): Promise<
 export async function getSettings(db: DbClient, companyId: number): Promise<EodSettings | null> {
   const row = await db.prepare(
     `SELECT c.id, c.name AS company_name, s.enabled, s.send_time, s.send_time_2, s.timezone,
-            (SELECT json_group_array(email) FROM (SELECT r.email FROM eod_report_recipients r WHERE r.company_id = c.id ORDER BY r.id)) AS recipients,
+            COALESCE((SELECT CONCAT('[', GROUP_CONCAT(JSON_QUOTE(r.email) ORDER BY r.id SEPARATOR ','), ']') FROM eod_report_recipients r WHERE r.company_id = c.id), '[]') AS recipients,
             s.send_on_non_working_days, s.updated_by, s.updated_at
        FROM companies c LEFT JOIN eod_report_settings s ON s.company_id = c.id WHERE c.id = ?`,
   ).bind(companyId).first<Record<string, unknown>>();
