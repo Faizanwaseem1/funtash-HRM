@@ -92,6 +92,26 @@ export default function Home() {
     }
   }, [isSuper, superMode, active]);
 
+  // Re-sync plan permissions & subscription status when tab regains focus so Super Admin plan edits reflect immediately.
+  useEffect(() => {
+    if (!session || isSuper) return;
+    const syncAccess = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      fetch('/api/auth/me', { cache: 'no-store' })
+        .then(r => (r.ok ? (r.json() as Promise<AuthPayload>) : null))
+        .then(d => {
+          if (d?.user) setSession(sessionFromAuth(d));
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('focus', syncAccess);
+    document.addEventListener('visibilitychange', syncAccess);
+    return () => {
+      window.removeEventListener('focus', syncAccess);
+      document.removeEventListener('visibilitychange', syncAccess);
+    };
+  }, [session?.userId, isSuper]);
+
   // Employee logins with a role (Users & Access → Roles) can switch between their portal and the admin panel.
   const [panelMode, setPanelModeState] = useState<'portal' | 'admin'>(() => {
     try { return localStorage.getItem('hrm_panel') === 'admin' ? 'admin' : 'portal'; } catch { return 'portal'; }

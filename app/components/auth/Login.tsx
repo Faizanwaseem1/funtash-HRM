@@ -367,6 +367,11 @@ export function Login({ onLogin }: { onLogin: (session: UserSession) => void }) 
             <span>Biometric Synced</span>
           </div>
         </div>
+        <div style={{ textAlign: 'center', marginTop: 14 }}>
+          <a href="/pricing" style={{ fontSize: 12.5, color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>
+            View Subscription Plans & Pricing →
+          </a>
+        </div>
       </div>
     </div>
   );

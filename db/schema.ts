@@ -988,13 +988,18 @@ export const subscriptionPlans = mysqlTable('subscription_plans', {
   code: varchar('code', { length: 40 }).notNull().unique(),
   name: varchar('name', { length: 80 }).notNull(),
   description: text('description'),
-  monthlyPrice: int('monthly_price').notNull().default(0),
-  quarterlyPrice: int('quarterly_price').notNull().default(0),
-  annualPrice: int('annual_price').notNull().default(0),
-  currency: varchar('currency', { length: 10 }).notNull().default('PKR'),
+  monthlyPrice: double('monthly_price').notNull().default(0),
+  quarterlyPrice: double('quarterly_price').notNull().default(0),
+  annualPrice: double('annual_price').notNull().default(0),
+  extraEmployeePrice: double('extra_employee_price').notNull().default(0),
+  currency: varchar('currency', { length: 10 }).notNull().default('USD'),
   maxEmployees: int('max_employees').notNull().default(0), // 0 = unlimited
   maxBranches: int('max_branches').notNull().default(0), // 0 = unlimited
+  maxAdmins: int('max_admins').notNull().default(0), // 0 = unlimited
   featuresJson: text('features_json').notNull(), // JSON array of enabled PAGES/modules
+  highlightsJson: text('highlights_json'), // JSON array of marketing bullet points
+  isPopular: boolean('is_popular').notNull().default(false),
+  ctaLabel: varchar('cta_label', { length: 60 }),
   isActive: boolean('is_active').notNull().default(true),
   sortOrder: int('sort_order').notNull().default(0),
   createdAt: epochMs('created_at').notNull(),

@@ -11,10 +11,15 @@ export type PlanItem = {
   monthlyPrice: number;
   quarterlyPrice: number;
   annualPrice: number;
+  extraEmployeePrice: number;
   currency: string;
   maxEmployees: number;
   maxBranches: number;
+  maxAdmins: number;
   features: string[];
+  highlights: string[];
+  isPopular: boolean;
+  ctaLabel: string;
   isActive: boolean;
   sortOrder: number;
   activeCompanies: number;
@@ -49,13 +54,18 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
       code: '',
       name: '',
       description: '',
-      monthlyPrice: 15000,
-      quarterlyPrice: 40000,
-      annualPrice: 150000,
-      currency: 'PKR',
-      maxEmployees: 50,
+      monthlyPrice: 10.84,
+      quarterlyPrice: 29.9,
+      annualPrice: 108.4,
+      extraEmployeePrice: 0.36,
+      currency: 'USD',
+      maxEmployees: 25,
       maxBranches: 5,
+      maxAdmins: 1,
       features: ['Overview', 'Employees', 'Attendance', 'Leave', 'Holidays', 'Companies'],
+      highlights: ['Manual check-in/out', 'Employee records, leave and holidays', 'Email support'],
+      isPopular: false,
+      ctaLabel: 'Start 14-day free trial',
       isActive: true,
       sortOrder: plans.length + 1,
     });
@@ -224,19 +234,25 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
                   </label>
                   <label className="field">
                     <span>Monthly Price</span>
-                    <input type="number" min={0} value={editing.monthlyPrice ?? 0} onChange={e => setEditing({ ...editing, monthlyPrice: Number(e.target.value) })} />
+                    <input type="number" step="0.01" min={0} value={editing.monthlyPrice ?? 0} onChange={e => setEditing({ ...editing, monthlyPrice: Number(e.target.value) })} />
                   </label>
                   <label className="field">
                     <span>Quarterly Price</span>
-                    <input type="number" min={0} value={editing.quarterlyPrice ?? 0} onChange={e => setEditing({ ...editing, quarterlyPrice: Number(e.target.value) })} />
+                    <input type="number" step="0.01" min={0} value={editing.quarterlyPrice ?? 0} onChange={e => setEditing({ ...editing, quarterlyPrice: Number(e.target.value) })} />
                   </label>
                   <label className="field">
                     <span>Annual Price</span>
-                    <input type="number" min={0} value={editing.annualPrice ?? 0} onChange={e => setEditing({ ...editing, annualPrice: Number(e.target.value) })} />
+                    <input type="number" step="0.01" min={0} value={editing.annualPrice ?? 0} onChange={e => setEditing({ ...editing, annualPrice: Number(e.target.value) })} />
                   </label>
                   <label className="field">
-                    <span>Currency</span>
-                    <input type="text" value={editing.currency || 'PKR'} onChange={e => setEditing({ ...editing, currency: e.target.value })} />
+                    <span>Extra Employee Rate</span>
+                    <input type="number" step="0.01" min={0} value={editing.extraEmployeePrice ?? 0} onChange={e => setEditing({ ...editing, extraEmployeePrice: Number(e.target.value) })} />
+                  </label>
+                  <label className="field">
+                    <span>Base Currency</span>
+                    <select value={editing.currency || 'USD'} onChange={e => setEditing({ ...editing, currency: e.target.value })}>
+                      {['USD', 'PKR', 'GBP', 'EUR', 'AED', 'SAR', 'CAD', 'AUD'].map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
                   </label>
                   <label className="field">
                     <span>Max Active Employees (0 = Unlimited)</span>
@@ -245,6 +261,27 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
                   <label className="field">
                     <span>Max Branches (0 = Unlimited)</span>
                     <input type="number" min={0} value={editing.maxBranches ?? 0} onChange={e => setEditing({ ...editing, maxBranches: Number(e.target.value) })} />
+                  </label>
+                  <label className="field">
+                    <span>Max Admin Logins (0 = Unlimited)</span>
+                    <input type="number" min={0} value={editing.maxAdmins ?? 0} onChange={e => setEditing({ ...editing, maxAdmins: Number(e.target.value) })} />
+                  </label>
+                  <label className="field">
+                    <span>CTA Button Text</span>
+                    <input type="text" value={editing.ctaLabel || ''} onChange={e => setEditing({ ...editing, ctaLabel: e.target.value })} placeholder="Start 14-day free trial" />
+                  </label>
+                  <label className="check-row" style={{ cursor: 'pointer', alignSelf: 'end', paddingBottom: 8 }}>
+                    <input type="checkbox" checked={Boolean(editing.isPopular)} onChange={e => setEditing({ ...editing, isPopular: e.target.checked })} />
+                    <span>Mark as &ldquo;Most popular&rdquo;</span>
+                  </label>
+                  <label className="field wide">
+                    <span>Public Pricing Bullet Highlights (one per line)</span>
+                    <textarea
+                      rows={4}
+                      value={(editing.highlights || []).join('\n')}
+                      onChange={e => setEditing({ ...editing, highlights: e.target.value.split('\n') })}
+                      placeholder="Manual check-in/out&#10;Employee records, leave and holidays&#10;Email support"
+                    />
                   </label>
                   <label className="field">
                     <span>Status</span>

@@ -14,6 +14,16 @@ function sanitizeFeatures(input: unknown): string[] {
   return list.length ? Array.from(new Set(list)) : ['Overview'];
 }
 
+function parseHighlights(raw: unknown): string[] {
+  try {
+    const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(arr)) return [];
+    return arr.map(x => String(x || '').trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 export async function GET(req: Request) {
   const guard = await requireAuth(req, { roles: ['super_admin'], skipCsrf: true });
   if (!guard.ok) return guard.response;
@@ -36,10 +46,15 @@ export async function GET(req: Request) {
       monthlyPrice: Number(r.monthly_price ?? 0),
       quarterlyPrice: Number(r.quarterly_price ?? 0),
       annualPrice: Number(r.annual_price ?? 0),
-      currency: String(r.currency || 'PKR'),
+      extraEmployeePrice: Number(r.extra_employee_price ?? 0),
+      currency: String(r.currency || 'USD'),
       maxEmployees: Number(r.max_employees ?? 0),
       maxBranches: Number(r.max_branches ?? 0),
+      maxAdmins: Number(r.max_admins ?? 0),
       features: parsePlanFeatures(r.features_json),
+      highlights: parseHighlights(r.highlights_json),
+      isPopular: Boolean(r.is_popular),
+      ctaLabel: r.cta_label ? String(r.cta_label) : 'Get started',
       isActive: Boolean(r.is_active),
       sortOrder: Number(r.sort_order ?? 0),
       activeCompanies: Number(r.active_companies ?? 0),
@@ -67,24 +82,30 @@ export async function POST(req: Request) {
   if (clash) return NextResponse.json({ error: `A plan with code "${code}" already exists.` }, { status: 409 });
 
   const features = sanitizeFeatures(body.features);
+  const highlights = parseHighlights(body.highlights);
   const now = Date.now();
   const res = await db()
     .prepare(
       `INSERT INTO subscription_plans
-       (code, name, description, monthly_price, quarterly_price, annual_price, currency, max_employees, max_branches, features_json, is_active, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (code, name, description, monthly_price, quarterly_price, annual_price, extra_employee_price, currency, max_employees, max_branches, max_admins, features_json, highlights_json, is_popular, cta_label, is_active, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       code,
       name,
       String(body.description || '').trim() || null,
-      Math.max(0, Math.round(Number(body.monthlyPrice ?? 0) || 0)),
-      Math.max(0, Math.round(Number(body.quarterlyPrice ?? 0) || 0)),
-      Math.max(0, Math.round(Number(body.annualPrice ?? 0) || 0)),
-      String(body.currency || 'PKR').trim().toUpperCase().slice(0, 10) || 'PKR',
+      Math.max(0, Number(body.monthlyPrice ?? 0) || 0),
+      Math.max(0, Number(body.quarterlyPrice ?? 0) || 0),
+      Math.max(0, Number(body.annualPrice ?? 0) || 0),
+      Math.max(0, Number(body.extraEmployeePrice ?? 0) || 0),
+      String(body.currency || 'USD').trim().toUpperCase().slice(0, 10) || 'USD',
       Math.max(0, Math.round(Number(body.maxEmployees ?? 0) || 0)),
       Math.max(0, Math.round(Number(body.maxBranches ?? 0) || 0)),
+      Math.max(0, Math.round(Number(body.maxAdmins ?? 0) || 0)),
       JSON.stringify(features),
+      JSON.stringify(highlights),
+      body.isPopular ? 1 : 0,
+      String(body.ctaLabel || '').trim().slice(0, 60) || 'Get started',
       body.isActive === false ? 0 : 1,
       Math.round(Number(body.sortOrder ?? 0) || 0),
       now,
@@ -110,24 +131,31 @@ export async function PUT(req: Request) {
   if (!name) return NextResponse.json({ error: 'Plan name is required.' }, { status: 400 });
 
   const features = sanitizeFeatures(body.features);
+  const highlights = parseHighlights(body.highlights);
   const now = Date.now();
   await db()
     .prepare(
       `UPDATE subscription_plans
-          SET name = ?, description = ?, monthly_price = ?, quarterly_price = ?, annual_price = ?,
-              currency = ?, max_employees = ?, max_branches = ?, features_json = ?, is_active = ?, sort_order = ?, updated_at = ?
+          SET name = ?, description = ?, monthly_price = ?, quarterly_price = ?, annual_price = ?, extra_employee_price = ?,
+              currency = ?, max_employees = ?, max_branches = ?, max_admins = ?, features_json = ?, highlights_json = ?,
+              is_popular = ?, cta_label = ?, is_active = ?, sort_order = ?, updated_at = ?
         WHERE id = ?`,
     )
     .bind(
       name,
       String(body.description || '').trim() || null,
-      Math.max(0, Math.round(Number(body.monthlyPrice ?? 0) || 0)),
-      Math.max(0, Math.round(Number(body.quarterlyPrice ?? 0) || 0)),
-      Math.max(0, Math.round(Number(body.annualPrice ?? 0) || 0)),
-      String(body.currency || 'PKR').trim().toUpperCase().slice(0, 10) || 'PKR',
+      Math.max(0, Number(body.monthlyPrice ?? 0) || 0),
+      Math.max(0, Number(body.quarterlyPrice ?? 0) || 0),
+      Math.max(0, Number(body.annualPrice ?? 0) || 0),
+      Math.max(0, Number(body.extraEmployeePrice ?? 0) || 0),
+      String(body.currency || 'USD').trim().toUpperCase().slice(0, 10) || 'USD',
       Math.max(0, Math.round(Number(body.maxEmployees ?? 0) || 0)),
       Math.max(0, Math.round(Number(body.maxBranches ?? 0) || 0)),
+      Math.max(0, Math.round(Number(body.maxAdmins ?? 0) || 0)),
       JSON.stringify(features),
+      JSON.stringify(highlights),
+      body.isPopular ? 1 : 0,
+      String(body.ctaLabel || '').trim().slice(0, 60) || 'Get started',
       body.isActive === false ? 0 : 1,
       Math.round(Number(body.sortOrder ?? 0) || 0),
       now,
