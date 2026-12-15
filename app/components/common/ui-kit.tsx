@@ -59,9 +59,9 @@ export function Icon({ name, size = 14 }: { name: keyof typeof PATHS | string; s
 const TONES: Record<string, string> = {
   active: 'good', present: 'good', approved: 'good', verified: 'good', processed: 'good', online: 'good', paid: 'good', shown: 'good',
   achieved: 'good', acknowledged: 'good', finalized: 'good', praise: 'good', milestone: 'good',
-  inactive: 'bad', absent: 'bad', rejected: 'bad', offline: 'bad', cancelled: 'bad', unverified: 'bad', missed: 'bad', warning: 'bad',
-  pending: 'warn', late: 'warn', draft: 'warn', paused: 'warn', submitted: 'brand', coaching: 'brand', feedback: 'brand', shared: 'good', private_hr: 'muted',
-  archived: 'muted', hidden: 'muted', closed: 'muted',
+  inactive: 'bad', absent: 'bad', rejected: 'bad', offline: 'bad', cancelled: 'bad', unverified: 'bad', missed: 'bad', warning: 'bad', expired: 'bad', suspended: 'bad', failed: 'bad',
+  pending: 'warn', late: 'warn', draft: 'warn', paused: 'warn', trial: 'warn', past_due: 'warn', submitted: 'brand', coaching: 'brand', feedback: 'brand', shared: 'good', private_hr: 'muted',
+  archived: 'muted', hidden: 'muted', closed: 'muted', refunded: 'muted', none: 'muted',
 };
 export function StatusBadge({ status, label, tone }: { status: string; label?: string; tone?: 'good' | 'bad' | 'warn' | 'muted' | 'brand' }) {
   const key = String(status || '').toLowerCase();
@@ -105,24 +105,69 @@ export type RowMenuItem = { label: string; icon?: string; onClick: () => void; d
 
 export function RowMenu({ items, label = 'More actions' }: { items: RowMenuItem[]; label?: string }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number }>({ top: 0, right: 0 });
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const closeOnScroll = () => setOpen(false);
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+    window.addEventListener('scroll', closeOnScroll, true);
+    window.addEventListener('resize', closeOnScroll);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', esc);
+      window.removeEventListener('scroll', closeOnScroll, true);
+      window.removeEventListener('resize', closeOnScroll);
+    };
   }, [open]);
+
+  const toggle = () => {
+    if (!open && triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const right = Math.max(8, window.innerWidth - rect.right);
+      if (spaceBelow < 220 && rect.top > 220) {
+        setPos({ bottom: window.innerHeight - rect.top + 4, right });
+      } else {
+        setPos({ top: rect.bottom + 4, right });
+      }
+    }
+    setOpen(o => !o);
+  };
+
   const shown = items.filter(i => !i.hidden);
   return (
     <div className="ui-menu" ref={ref} onClick={e => e.stopPropagation()}>
-      <button type="button" className="ui-menu-trigger" aria-label={label} aria-haspopup="menu" aria-expanded={open}
-        onClick={() => setOpen(o => !o)}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="ui-menu-trigger"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={toggle}
+      >
         <Icon name="more" size={16} />
       </button>
       {open && (
-        <div className="ui-menu-list" role="menu">
+        <div
+          className="ui-menu-list"
+          role="menu"
+          style={{
+            position: 'fixed',
+            top: pos.top !== undefined ? pos.top : 'auto',
+            bottom: pos.bottom !== undefined ? pos.bottom : 'auto',
+            left: 'auto',
+            right: pos.right,
+            zIndex: 9999,
+            minWidth: 190,
+          }}
+        >
           {shown.map(i => (
             <button key={i.label} type="button" role="menuitem" disabled={i.disabled}
               className={i.danger ? 'danger' : ''}
@@ -162,6 +207,72 @@ export function useConfirm(): [(o: ConfirmOpts) => Promise<boolean>, ReactNode] 
     </div>
   ) : null;
   return [confirm, node];
+}
+
+/* ---------------- Password-confirmed pop-up for destructive actions ---------------- */
+type PasswordConfirmOpts = {
+  title: string;
+  message?: ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  passwordLabel?: string;
+  danger?: boolean;
+};
+
+export function usePasswordConfirm(): [(o: PasswordConfirmOpts) => Promise<string | null>, ReactNode] {
+  const [state, setState] = useState<(PasswordConfirmOpts & { resolve: (v: string | null) => void }) | null>(null);
+  const [password, setPassword] = useState('');
+  const confirmWithPassword = useCallback((o: PasswordConfirmOpts) => {
+    setPassword('');
+    return new Promise<string | null>(resolve => setState({ ...o, resolve }));
+  }, []);
+  const done = (v: string | null) => {
+    state?.resolve(v);
+    setState(null);
+    setPassword('');
+  };
+  const node = state ? (
+    <div className="modal-backdrop" style={{ zIndex: 10050 }} onMouseDown={e => { if (e.currentTarget === e.target) done(null); }}>
+      <form
+        className="modal"
+        role="alertdialog"
+        aria-modal="true"
+        style={{ maxWidth: 440 }}
+        onSubmit={e => {
+          e.preventDefault();
+          if (!password.trim()) return;
+          done(password);
+        }}
+      >
+        <div className="modal-header">
+          <h2 style={{ fontSize: 16, margin: 0 }}>{state.title}</h2>
+          <button type="button" className="modal-close-btn" aria-label="Close" onClick={() => done(null)}>×</button>
+        </div>
+        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {state.message && <div style={{ fontSize: 13, color: '#475569', lineHeight: 1.55 }}>{state.message}</div>}
+          <label className="field" style={{ margin: 0 }}>
+            <span>{state.passwordLabel || 'Enter your Super Admin password to confirm'}</span>
+            <input
+              type="password"
+              required
+              autoFocus
+              autoComplete="current-password"
+              placeholder="Super Admin password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+            />
+          </label>
+        </div>
+        <div className="modal-footer">
+          <button type="button" className="secondary-btn" onClick={() => done(null)}>{state.cancelLabel || 'Cancel'}</button>
+          <button type="submit" className={state.danger ? 'danger-btn' : 'primary-btn'} disabled={!password.trim()}>
+            {state.confirmLabel || 'Confirm'}
+          </button>
+        </div>
+      </form>
+    </div>
+  ) : null;
+  return [confirmWithPassword, node];
 }
 
 /* ---------------- Sorting by Employee ID (GX/0001 before GX/0002, empty last) ---------------- */

@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Metric, PageHeader } from '@/app/components/common/UI';
+import { Icon, RowMenu, StatusBadge } from '@/app/components/common/ui-kit';
 
 type OverviewData = {
   kpis: {
@@ -52,10 +54,11 @@ type OverviewData = {
 
 const fmtMoney = (n: number, c = 'PKR') => `${c} ${Number(n || 0).toLocaleString()}`;
 
-function statusClass(s: string) {
-  if (s === 'active' || s === 'paid') return 'active';
-  if (s === 'trial' || s === 'pending') return 'pending';
-  return 'inactive';
+function getInitials(name: string) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'CO';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
 export function SuperAdminOverview({
@@ -80,7 +83,10 @@ export function SuperAdminOverview({
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const id = setTimeout(() => { void load(); }, 0);
+    return () => clearTimeout(id);
+  }, []);
 
   const updateSub = async (subId: number | null, payload: Record<string, unknown>) => {
     if (!subId) return onNavigate('Companies & Billing');
@@ -108,46 +114,55 @@ export function SuperAdminOverview({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="page-head" style={{ marginBottom: 0 }}>
-        <div>
-          <h1>Platform Overview</h1>
-          <p>SaaS tenants, active subscriptions, revenue, and company admin coverage</p>
-        </div>
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button type="button" className="secondary-btn" onClick={() => onNavigate('Subscription Plans')}>
-            Manage Plans
-          </button>
-          <button type="button" className="primary-btn" onClick={() => onNavigate('Companies & Billing')}>
-            Companies & Billing
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="SUPER ADMIN · OVERVIEW"
+        title="Platform Overview"
+        desc="SaaS tenants, active subscriptions, revenue, and company admin coverage."
+      >
+        <button type="button" className="secondary-btn" onClick={() => onNavigate('Subscription Plans')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Icon name="star" size={14} />
+          Manage Plans
+        </button>
+        <button type="button" className="primary-btn" onClick={() => onNavigate('Companies & Billing')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Icon name="card" size={14} />
+          Companies &amp; Billing
+        </button>
+      </PageHeader>
 
-      <section className="summary-strip">
-        <div>
-          <p>Companies</p>
-          <strong>{kpis.totalCompanies}</strong>
-          <small>{kpis.activeCompanies} active · {kpis.totalCompanyAdmins} company admins</small>
-        </div>
-        <div>
-          <p>Active Subscriptions</p>
-          <strong className="positive">{kpis.activeSubscriptions}</strong>
-          <small>{kpis.trialSubscriptions} trial · {kpis.expiredSubscriptions} expired · {kpis.renewalsDue} renewals due (7d)</small>
-        </div>
-        <div>
-          <p>Est. Monthly Revenue (MRR)</p>
-          <strong>{fmtMoney(kpis.mrrEstimate)}</strong>
-          <small>Collected: {fmtMoney(kpis.totalCollected)} ({kpis.paidCount} payments)</small>
-        </div>
-        <div>
-          <p>Platform Workforce</p>
-          <strong>{kpis.totalEmployees}</strong>
-          <small>Active employees across all tenants</small>
-        </div>
+      <section className="metrics" aria-label="Platform metrics">
+        <Metric
+          icon={<Icon name="building" size={18} />}
+          title="Companies"
+          value={String(kpis.totalCompanies)}
+          trend={`${kpis.activeCompanies} active · ${kpis.totalCompanyAdmins} admins`}
+          tone="blue"
+        />
+        <Metric
+          icon={<Icon name="check" size={18} />}
+          title="Active Subscriptions"
+          value={String(kpis.activeSubscriptions)}
+          trend={`${kpis.trialSubscriptions} trial · ${kpis.expiredSubscriptions} expired · ${kpis.renewalsDue} due (7d)`}
+          tone="green"
+          warning={kpis.expiredSubscriptions > 0 || kpis.renewalsDue > 0}
+        />
+        <Metric
+          icon={<Icon name="card" size={18} />}
+          title="Est. Monthly Revenue"
+          value={fmtMoney(kpis.mrrEstimate)}
+          trend={`Collected: ${fmtMoney(kpis.totalCollected)} (${kpis.paidCount})`}
+          tone="violet"
+        />
+        <Metric
+          icon={<Icon name="users" size={18} />}
+          title="Platform Workforce"
+          value={String(kpis.totalEmployees)}
+          trend="Active employees across tenants"
+          tone="amber"
+        />
       </section>
 
-      <div className="panel">
-        <div className="table-toolbar" style={{ justifyContent: 'space-between' }}>
+      <div className="panel" style={{ overflow: 'hidden' }}>
+        <div className="table-toolbar" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div>
             <strong style={{ fontSize: 14, color: '#0f172a' }}>Tenant Subscriptions</strong>
             <div style={{ fontSize: 12, color: '#64748b' }}>Plan entitlements, employee quotas, and renewal dates</div>
@@ -167,63 +182,99 @@ export function SuperAdminOverview({
                 <th>Employees</th>
                 <th>Admins</th>
                 <th>Renews / Ends</th>
-                <th>Account Actions</th>
+                <th style={{ width: 64, textAlign: 'right' }}>Action</th>
               </tr>
             </thead>
             <tbody>
               {companies.map(c => (
                 <tr key={c.companyId}>
                   <td>
-                    <strong>{c.companyName}</strong>
-                    <small>{c.focalPersonEmail || c.focalPersonName || 'No focal contact'}</small>
-                  </td>
-                  <td>
-                    <strong>{c.planName}</strong>
-                    <small>{c.featuresCount} modules enabled</small>
-                  </td>
-                  <td>
-                    <span className={`status-pill ${statusClass(c.status)}`}>{c.status}</span>
-                  </td>
-                  <td>
-                    <strong>{fmtMoney(c.price, c.currency)}</strong>
-                    <small style={{ textTransform: 'capitalize' }}>{c.billingPeriod}</small>
-                  </td>
-                  <td>
-                    <strong>{c.activeEmployees}{c.maxEmployees > 0 ? ` / ${c.maxEmployees}` : ''}</strong>
-                    <small>{c.maxEmployees > 0 ? 'Quota limit' : 'Unlimited'}</small>
-                  </td>
-                  <td>{c.adminCount}</td>
-                  <td>{c.endsAt || '—'}</td>
-                  <td>
-                    <div className="row-menu">
-                      {c.subscriptionId && (
-                        <button type="button" disabled={busyId === c.subscriptionId} onClick={() => updateSub(c.subscriptionId, { action: 'renew', recordPayment: true })}>
-                          Renew
-                        </button>
-                      )}
-                      {c.status === 'active' || c.status === 'trial' ? (
-                        <button type="button" className="danger-link" disabled={busyId === c.subscriptionId} onClick={() => updateSub(c.subscriptionId, { status: 'suspended' })}>
-                          Suspend
-                        </button>
-                      ) : (
-                        <button type="button" disabled={busyId === c.subscriptionId} onClick={() => updateSub(c.subscriptionId, { status: 'active' })}>
-                          Reactivate
-                        </button>
-                      )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 180 }}>
+                      <span
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 8,
+                          background: 'linear-gradient(135deg, #eef2ff, #dbeafe)',
+                          color: '#1e3a8a',
+                          display: 'grid',
+                          placeItems: 'center',
+                          fontWeight: 800,
+                          fontSize: 11,
+                          flexShrink: 0,
+                          border: '1px solid #e2e8f0',
+                        }}
+                      >
+                        {getInitials(c.companyName)}
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>{c.companyName}</strong>
+                        <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>{c.focalPersonEmail || c.focalPersonName || 'No focal contact'}</small>
+                      </div>
                     </div>
+                  </td>
+                  <td>
+                    <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>{c.planName}</strong>
+                    <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>{c.featuresCount} modules enabled</small>
+                  </td>
+                  <td>
+                    <StatusBadge status={c.status} />
+                  </td>
+                  <td>
+                    <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>{fmtMoney(c.price, c.currency)}</strong>
+                    <small style={{ display: 'block', fontSize: 11, color: '#64748b', textTransform: 'capitalize', marginTop: 2 }}>{c.billingPeriod}</small>
+                  </td>
+                  <td>
+                    <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>{c.activeEmployees}{c.maxEmployees > 0 ? ` / ${c.maxEmployees}` : ''}</strong>
+                    <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>{c.maxEmployees > 0 ? 'Quota limit' : 'Unlimited'}</small>
+                  </td>
+                  <td style={{ fontSize: 12.5, fontWeight: 600, color: '#1e293b' }}>{c.adminCount}</td>
+                  <td style={{ fontSize: 12, color: '#334155', whiteSpace: 'nowrap' }}>{c.endsAt || '—'}</td>
+                  <td style={{ textAlign: 'right' }}>
+                    <RowMenu
+                      label={`Actions for ${c.companyName}`}
+                      items={[
+                        {
+                          label: 'Renew Subscription',
+                          icon: 'refresh',
+                          hidden: !c.subscriptionId,
+                          disabled: busyId === c.subscriptionId,
+                          onClick: () => updateSub(c.subscriptionId, { action: 'renew', recordPayment: true }),
+                        },
+                        c.status === 'active' || c.status === 'trial'
+                          ? {
+                              label: 'Suspend',
+                              icon: 'x',
+                              danger: true,
+                              disabled: busyId === c.subscriptionId,
+                              onClick: () => updateSub(c.subscriptionId, { status: 'suspended' }),
+                            }
+                          : {
+                              label: 'Reactivate',
+                              icon: 'check',
+                              disabled: busyId === c.subscriptionId,
+                              onClick: () => updateSub(c.subscriptionId, { status: 'active' }),
+                            },
+                        {
+                          label: 'Open in Billing',
+                          icon: 'card',
+                          onClick: () => onNavigate('Companies & Billing'),
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
               ))}
               {!companies.length && (
-                <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#64748b' }}>No companies registered yet.</td></tr>
+                <tr><td colSpan={8} style={{ textAlign: 'center', padding: 32, color: '#64748b' }}>No companies registered yet.</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </div>
 
-      <div className="panel">
-        <div className="table-toolbar" style={{ justifyContent: 'space-between' }}>
+      <div className="panel" style={{ overflow: 'hidden' }}>
+        <div className="table-toolbar" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div>
             <strong style={{ fontSize: 14, color: '#0f172a' }}>Recent Subscription Payments</strong>
             <div style={{ fontSize: 12, color: '#64748b' }}>Latest recorded invoices and collections</div>
@@ -236,29 +287,47 @@ export function SuperAdminOverview({
           <table>
             <thead>
               <tr>
+                <th>Invoice</th>
                 <th>Company</th>
                 <th>Plan</th>
                 <th>Amount</th>
-                <th>Method</th>
-                <th>Reference</th>
+                <th>Method &amp; Reference</th>
                 <th>Status</th>
-                <th>Date</th>
+                <th>Paid Date</th>
               </tr>
             </thead>
             <tbody>
               {recentPayments.map(p => (
                 <tr key={p.id}>
-                  <td><strong>{p.companyName}</strong></td>
-                  <td>{p.planName}</td>
-                  <td><strong>{fmtMoney(p.amount, p.currency)}</strong></td>
-                  <td style={{ textTransform: 'capitalize' }}>{p.paymentMethod.replace(/_/g, ' ')}</td>
-                  <td>{p.referenceNo || '—'}</td>
-                  <td><span className={`status-pill ${statusClass(p.status)}`}>{p.status}</span></td>
-                  <td>{p.paidAt || '—'}</td>
+                  <td>
+                    <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: 6, background: '#f1f5f9', color: '#0f172a', fontSize: 11.5, fontWeight: 700, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
+                      PAY-{p.id}
+                    </span>
+                  </td>
+                  <td>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 160 }}>
+                      <span style={{ width: 28, height: 28, borderRadius: 7, background: 'linear-gradient(135deg, #eef2ff, #dbeafe)', color: '#1e3a8a', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 10, flexShrink: 0, border: '1px solid #e2e8f0' }}>
+                        {getInitials(p.companyName)}
+                      </span>
+                      <strong style={{ fontSize: 12.5, color: '#0f172a' }}>{p.companyName}</strong>
+                    </div>
+                  </td>
+                  <td>
+                    <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 999, background: '#f8fafc', border: '1px solid #e2e8f0', color: '#334155', fontSize: 11.5, fontWeight: 600 }}>
+                      {p.planName}
+                    </span>
+                  </td>
+                  <td><strong style={{ fontSize: 12.5, color: '#0f172a' }}>{fmtMoney(p.amount, p.currency)}</strong></td>
+                  <td>
+                    <span style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#1e293b', textTransform: 'capitalize' }}>{p.paymentMethod.replace(/_/g, ' ')}</span>
+                    <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>{p.referenceNo || 'No reference'}</small>
+                  </td>
+                  <td><StatusBadge status={p.status} /></td>
+                  <td style={{ fontSize: 12, color: '#334155', whiteSpace: 'nowrap' }}>{p.paidAt || '—'}</td>
                 </tr>
               ))}
               {!recentPayments.length && (
-                <tr><td colSpan={7} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>No payments recorded yet.</td></tr>
+                <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#64748b' }}>No payments recorded yet.</td></tr>
               )}
             </tbody>
           </table>

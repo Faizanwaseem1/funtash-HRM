@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { verifyPassword } from '@/app/lib/auth/password';
 import {
   COMPANY_SELECT, canEditCompany, companyRuntime as rt, forbid, initialsOf, publicCompany, requireCompanyUser,
   validateCompany, type CompanyInput,
@@ -167,6 +168,17 @@ export async function DELETE(request: Request) {
 
   const id = Number(new URL(request.url).searchParams.get('id'));
   if (!Number.isInteger(id) || id < 1) return NextResponse.json({ error: 'Company id is required.' }, { status: 400 });
+
+  const body = (await request.json().catch(() => ({}))) as { password?: string };
+  const password = String(body.password || '');
+  if (!password) {
+    return NextResponse.json({ error: 'Super Admin password is required to delete a company.', requiresPassword: true }, { status: 400 });
+  }
+  const adminRow = await rt.DB.prepare('SELECT password_hash FROM users WHERE id = ?').bind(guard.ctx.user.id).first<{ password_hash: string | null }>();
+  if (!adminRow?.password_hash || !(await verifyPassword(password, adminRow.password_hash))) {
+    return NextResponse.json({ error: 'Incorrect password. Company was not deleted.' }, { status: 403 });
+  }
+
   const company = await rt.DB.prepare('SELECT id, name FROM companies WHERE id = ?').bind(id).first<{ id: number; name: string }>();
   if (!company) return NextResponse.json({ error: 'Company not found.' }, { status: 404 });
   if ((await primaryCompanyId()) === id) {

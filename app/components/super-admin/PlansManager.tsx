@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { PLAN_MODULES } from '@/app/lib/saas/constants';
+import { Metric, PageHeader } from '@/app/components/common/UI';
+import { Icon, RowMenu, StatusBadge, useConfirm } from '@/app/components/common/ui-kit';
 
 export type PlanItem = {
   id: number;
@@ -32,6 +34,7 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
   const [editing, setEditing] = useState<Partial<PlanItem> | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [confirm, confirmNode] = useConfirm();
 
   const load = async () => {
     setLoading(true);
@@ -47,7 +50,10 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const id = setTimeout(() => { void load(); }, 0);
+    return () => clearTimeout(id);
+  }, []);
 
   const openNew = () => {
     setError('');
@@ -119,7 +125,12 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
   };
 
   const removePlan = async (p: PlanItem) => {
-    if (!confirm(`Delete or deactivate plan "${p.name}"?`)) return;
+    if (!(await confirm({
+      title: `Delete "${p.name}"?`,
+      message: 'This removes or deactivates the subscription plan.',
+      confirmLabel: 'Delete Plan',
+      danger: true,
+    }))) return;
     const r = await fetch(`/api/super-admin/plans?id=${p.id}`, { method: 'DELETE' });
     const d = (await r.json()) as { message?: string; error?: string };
     if (!r.ok) return flash(d.error || 'Could not delete plan.');
@@ -128,18 +139,27 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
   };
 
   const groups = ['Core HR', 'Payroll & Growth', 'Setup & Hardware'] as const;
+  const activePlansCount = plans.filter(p => p.isActive).length;
+  const totalSubscribers = plans.reduce((acc, p) => acc + (p.activeCompanies || 0), 0);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="page-head" style={{ marginBottom: 0 }}>
-        <div>
-          <h1>Subscription Plans</h1>
-          <p>Configure pricing tiers, billing periods, employee quotas, and module permissions</p>
-        </div>
-        <button type="button" className="primary-btn" onClick={openNew}>
-          + Create Plan
+      <PageHeader
+        eyebrow="SUPER ADMIN · PLANS"
+        title="Subscription Plans"
+        desc="Configure pricing tiers, billing periods, employee quotas, and module permissions."
+      >
+        <button type="button" className="primary-btn" onClick={openNew} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Icon name="plus" size={14} />
+          Create Plan
         </button>
-      </div>
+      </PageHeader>
+
+      <section className="metrics" aria-label="Plan summary">
+        <Metric icon={<Icon name="star" size={18} />} title="Total Plans" value={String(plans.length)} trend={`${activePlansCount} active`} tone="blue" />
+        <Metric icon={<Icon name="check" size={18} />} title="Active Plans" value={String(activePlansCount)} trend="Available for assignment" tone="green" />
+        <Metric icon={<Icon name="building" size={18} />} title="Active Subscribers" value={String(totalSubscribers)} trend="Across all plans" tone="violet" />
+      </section>
 
       {error && !editing && <div className="panel" style={{ padding: 14, color: '#b91c1c' }}>{error}</div>}
 
@@ -151,12 +171,27 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
             <div key={p.id} className="panel" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12, opacity: p.isActive ? 1 : 0.65 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: 17, color: '#0f172a' }}>{p.name}</h2>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <h2 style={{ margin: 0, fontSize: 17, color: '#0f172a' }}>{p.name}</h2>
+                    {p.isPopular && (
+                      <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: '#fef3c7', color: '#b45309' }}>
+                        Popular
+                      </span>
+                    )}
+                  </div>
                   <small style={{ color: '#64748b', fontSize: 11.5 }}>Code: {p.code}</small>
                 </div>
-                <span className={`status-pill ${p.isActive ? 'active' : 'inactive'}`}>
-                  {p.isActive ? 'Active' : 'Inactive'}
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <StatusBadge status={p.isActive ? 'active' : 'inactive'} />
+                  <RowMenu
+                    label={`Actions for ${p.name}`}
+                    items={[
+                      { label: 'Edit Plan', icon: 'edit', onClick: () => { setError(''); setEditing({ ...p }); } },
+                      { label: p.isActive ? 'Deactivate' : 'Activate', icon: p.isActive ? 'x' : 'check', onClick: () => toggleActive(p) },
+                      { label: 'Delete Plan', icon: 'trash', danger: true, onClick: () => removePlan(p) },
+                    ]}
+                  />
+                </div>
               </div>
 
               <p style={{ margin: 0, fontSize: 12.5, color: '#475569', minHeight: 34 }}>
@@ -192,15 +227,12 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
                 ))}
               </div>
 
-              <div style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" className="secondary-btn btn-sm" onClick={() => toggleActive(p)}>
-                  {p.isActive ? 'Deactivate' : 'Activate'}
-                </button>
+              <div style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 11.5, color: '#64748b' }}>
+                  Extra emp: <strong>{p.currency} {p.extraEmployeePrice.toFixed(2)}</strong>
+                </span>
                 <button type="button" className="secondary-btn btn-sm" onClick={() => { setError(''); setEditing({ ...p }); }}>
                   Edit Plan
-                </button>
-                <button type="button" className="danger-btn outline btn-sm" onClick={() => removePlan(p)}>
-                  Delete
                 </button>
               </div>
             </div>
@@ -328,6 +360,7 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
           </div>
         </div>
       )}
+      {confirmNode}
     </div>
   );
 }

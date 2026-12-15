@@ -1,8 +1,11 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import type { PlanItem } from './PlansManager';
 import { BILLING_PERIODS, PAYMENT_METHODS, PAYMENT_STATUSES, SUBSCRIPTION_STATUSES, addBillingPeriod, type BillingPeriod } from '@/app/lib/saas/constants';
+import { Metric, PageHeader } from '@/app/components/common/UI';
+import { Icon, RowMenu, StatusBadge, Tabs, useConfirm, usePasswordConfirm, type RowMenuItem } from '@/app/components/common/ui-kit';
+import { apiFetch } from '@/app/lib/leave/csrf-client';
 
 type SubRow = {
   companyId: number;
@@ -74,10 +77,11 @@ function generateStrongPassword() {
   return chars.sort(() => Math.random() - 0.5).join('');
 }
 
-function badgeClass(s: string) {
-  if (s === 'active' || s === 'paid') return 'active';
-  if (s === 'trial' || s === 'pending') return 'pending';
-  return 'inactive';
+function getInitials(name: string) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'CO';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
 export function SubscriptionsBilling({
@@ -166,9 +170,46 @@ export function SubscriptionsBilling({
   } | null>(null);
 
   const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [confirm, confirmNode] = useConfirm();
+  const [confirmWithPassword, passwordConfirmNode] = usePasswordConfirm();
 
-  const loadAll = async () => {
-    setLoading(true);
+  const filteredSubs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return subs.filter(s => {
+      if (statusFilter !== 'all' && s.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        s.companyName.toLowerCase().includes(q) ||
+        (s.focalPersonEmail || '').toLowerCase().includes(q) ||
+        (s.planName || '').toLowerCase().includes(q) ||
+        s.admins.some(a => a.email.toLowerCase().includes(q))
+      );
+    });
+  }, [subs, search, statusFilter]);
+
+  const filteredPayments = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return payments.filter(p => {
+      if (statusFilter !== 'all' && p.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        p.companyName.toLowerCase().includes(q) ||
+        p.planName.toLowerCase().includes(q) ||
+        `pay-${p.id}`.includes(q) ||
+        (p.referenceNo || '').toLowerCase().includes(q)
+      );
+    });
+  }, [payments, search, statusFilter]);
+
+  const activeSubsCount = subs.filter(s => s.status === 'active').length;
+  const trialSubsCount = subs.filter(s => s.status === 'trial').length;
+  const totalActiveEmployees = subs.reduce((acc, s) => acc + (s.activeEmployees || 0), 0);
+  const paidPaymentsCount = payments.filter(p => p.status === 'paid').length;
+
+  const loadAll = async (showSpinner = true) => {
+    if (showSpinner) setLoading(true);
     try {
       const [sRes, pRes, payRes, remRes] = await Promise.all([
         fetch('/api/super-admin/subscriptions', { cache: 'no-store' }),
@@ -191,7 +232,10 @@ export function SubscriptionsBilling({
     }
   };
 
-  useEffect(() => { loadAll(); }, []);
+  useEffect(() => {
+    const id = setTimeout(() => { void loadAll(false); }, 0);
+    return () => clearTimeout(id);
+  }, []);
 
   const openAssign = (row: SubRow) => {
     const defaultPlan = plans.find(p => p.id === row.planId) || plans[0];
@@ -281,6 +325,48 @@ export function SubscriptionsBilling({
     if (!r.ok) return flash(d.error || 'Could not update status.');
     flash(`${row.companyName} subscription marked ${nextStatus}.`);
     await loadAll();
+  };
+
+  const deleteCompany = async (row: SubRow) => {
+    if (row.activeEmployees > 0) {
+      flash(`Cannot delete "${row.companyName}" — ${row.activeEmployees} active employee(s) are assigned.`);
+      return;
+    }
+    const password = await confirmWithPassword({
+      title: `Delete "${row.companyName}"?`,
+      message: 'This permanently removes the company and its subscription/payment history from HRM.',
+      confirmLabel: 'Delete Company',
+      danger: true,
+    });
+    if (!password) return;
+    try {
+      let res = await apiFetch(`/api/companies?id=${row.companyId}`, {
+        method: 'DELETE',
+        body: JSON.stringify({ password }),
+      });
+      let data = (await res.json().catch(() => ({}))) as { error?: string; needsLoginConfirm?: boolean; logins?: string[] };
+      if (res.status === 409 && data.needsLoginConfirm) {
+        if (!(await confirm({
+          title: 'Also delete these logins?',
+          message: <>&quot;{row.companyName}&quot; has these HRM logins. They will no longer be able to sign in:<br /><b>{(data.logins || []).join(', ')}</b></>,
+          confirmLabel: 'Delete logins too',
+          danger: true,
+        }))) return;
+        res = await apiFetch(`/api/companies?id=${row.companyId}&deleteLogins=1`, {
+          method: 'DELETE',
+          body: JSON.stringify({ password }),
+        });
+        data = (await res.json().catch(() => ({}))) as { error?: string };
+      }
+      if (!res.ok) {
+        flash(data.error || 'Company could not be deleted.');
+        return;
+      }
+      flash(`Company "${row.companyName}" deleted.`);
+      await loadAll();
+    } catch {
+      flash('Could not reach the server. Company not deleted.');
+    }
   };
 
   const submitPayment = async (e: FormEvent) => {
@@ -415,198 +501,415 @@ export function SubscriptionsBilling({
       .join('\n');
   };
 
+  const getRowActions = (s: SubRow): RowMenuItem[] => [
+    {
+      label: 'Change Plan',
+      icon: 'edit',
+      onClick: () => openAssign(s),
+    },
+    {
+      label: '+ Extra Employees',
+      icon: 'users',
+      hidden: !(s.subscriptionId && s.maxEmployees > 0),
+      onClick: () =>
+        setExtraModal({
+          subscriptionId: s.subscriptionId!,
+          companyName: s.companyName,
+          unitRate: s.extraEmployeePrice || 0,
+          currency: s.currency || 'USD',
+          currentMax: s.maxEmployees,
+          addSlots: 5,
+          paymentMethod: 'bank_transfer',
+          referenceNo: '',
+        }),
+    },
+    {
+      label: 'Renew Subscription',
+      icon: 'refresh',
+      hidden: !s.subscriptionId,
+      onClick: () => quickRenew(s),
+    },
+    {
+      label: 'Record Payment',
+      icon: 'card',
+      hidden: !s.subscriptionId,
+      onClick: () =>
+        setPayModal({
+          companyId: s.companyId,
+          companyName: s.companyName,
+          subscriptionId: s.subscriptionId,
+          planId: s.planId,
+          amount: s.price || 0,
+          currency: s.currency || 'PKR',
+          status: 'paid',
+          paymentMethod: 'bank_transfer',
+          referenceNo: '',
+          paidAt: new Date().toISOString().slice(0, 10),
+          notes: '',
+        }),
+    },
+    {
+      label: 'Add Company Admin',
+      icon: 'user',
+      onClick: () => setAdminModal({ companyId: s.companyId, companyName: s.companyName, email: '', displayName: '', password: '' }),
+    },
+    s.status === 'active' || s.status === 'trial'
+      ? {
+          label: 'Suspend',
+          icon: 'x',
+          danger: true,
+          onClick: () => quickStatus(s, 'suspended'),
+        }
+      : {
+          label: 'Activate',
+          icon: 'check',
+          onClick: () => quickStatus(s, 'active'),
+        },
+    {
+      label: 'Delete Company',
+      icon: 'trash',
+      danger: true,
+      onClick: () => deleteCompany(s),
+    },
+  ];
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="page-head" style={{ marginBottom: 0 }}>
-        <div>
-          <h1>Companies, Subscriptions & Billing</h1>
-          <p>Assign paid plans, manage Company Admins, handle upgrades/downgrades, and track payments</p>
-        </div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button type="button" className="secondary-btn" disabled={sendingReminders} onClick={sendFiveDayReminders}>
-            {sendingReminders ? 'Sending…' : `Send 5-Day Expiry Reminders${expiringCount > 0 ? ` (${expiringCount})` : ''}`}
-          </button>
-          <button type="button" className="secondary-btn" onClick={onNewCompany}>
-            + Register Company
-          </button>
-          <button type="button" className="primary-btn" onClick={openOnboard}>
-            + New Subscriber & Login
-          </button>
-        </div>
-      </div>
-
-      <div className="tabs">
-        <button type="button" className={tab === 'subscriptions' ? 'active' : ''} onClick={() => setTab('subscriptions')}>
-          Companies & Subscriptions ({subs.length})
+      <PageHeader
+        eyebrow="SUPER ADMIN · BILLING"
+        title="Companies, Subscriptions & Billing"
+        desc="Assign paid plans, manage Company Admins, handle upgrades/downgrades, and track payments."
+      >
+        <button type="button" className="secondary-btn" disabled={sendingReminders} onClick={sendFiveDayReminders} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Icon name="bell" size={14} />
+          {sendingReminders ? 'Sending…' : `5-Day Reminders${expiringCount > 0 ? ` (${expiringCount})` : ''}`}
         </button>
-        <button type="button" className={tab === 'payments' ? 'active' : ''} onClick={() => setTab('payments')}>
-          Payment Ledger ({payments.length})
+        <button type="button" className="secondary-btn" onClick={onNewCompany} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Icon name="building" size={14} />
+          Register Company
         </button>
-      </div>
+        <button type="button" className="primary-btn" onClick={openOnboard} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Icon name="plus" size={14} />
+          New Subscriber & Login
+        </button>
+      </PageHeader>
 
-      {loading ? (
-        <div className="panel" style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>Loading…</div>
-      ) : tab === 'subscriptions' ? (
-        <div className="panel">
+      <section className="metrics" aria-label="Subscription summary">
+        <Metric
+          icon={<Icon name="building" size={18} />}
+          title="Total Companies"
+          value={String(subs.length)}
+          trend={`${activeSubsCount} active · ${trialSubsCount} trial`}
+          tone="blue"
+        />
+        <Metric
+          icon={<Icon name="users" size={18} />}
+          title="Active Employees"
+          value={totalActiveEmployees.toLocaleString()}
+          trend={`across ${subs.length} tenant${subs.length === 1 ? '' : 's'}`}
+          tone="violet"
+        />
+        <Metric
+          icon={<Icon name="clock" size={18} />}
+          title="Expiring in 5 Days"
+          value={String(expiringCount)}
+          trend={expiringCount > 0 ? 'Needs renewal reminder' : 'All renewals on track'}
+          tone="amber"
+          warning={expiringCount > 0}
+        />
+        <Metric
+          icon={<Icon name="card" size={18} />}
+          title="Paid Invoices"
+          value={String(paidPaymentsCount)}
+          trend={`${payments.length} total ledger entries`}
+          tone="green"
+        />
+      </section>
+
+      <div className="panel" style={{ overflow: 'hidden' }}>
+        <Tabs
+          tabs={[
+            { key: 'subscriptions', label: 'Companies & Subscriptions', badge: subs.length },
+            { key: 'payments', label: 'Payment Ledger', badge: payments.length },
+          ]}
+          value={tab}
+          onChange={k => { setTab(k); setStatusFilter('all'); }}
+        />
+
+        <div className="table-toolbar" style={{ flexWrap: 'wrap', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: 1 }}>
+            <div className="inline-search" style={{ minWidth: 240, flex: '1 1 240px', maxWidth: 380 }}>
+              <Icon name="search" size={14} />
+              <input
+                type="search"
+                placeholder={tab === 'subscriptions' ? 'Search company, admin email, or plan…' : 'Search invoice #, company, plan, or reference…'}
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+              />
+            </div>
+            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} aria-label="Filter by status">
+              <option value="all">All statuses</option>
+              {(tab === 'subscriptions' ? [...SUBSCRIPTION_STATUSES, 'none'] : PAYMENT_STATUSES).map(st => (
+                <option key={st} value={st}>
+                  {st.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={() => loadAll()}
+            disabled={loading}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px' }}
+          >
+            <Icon name="refresh" size={13} />
+            Refresh
+          </button>
+        </div>
+
+        {loading ? (
+          <div style={{ padding: 48, textAlign: 'center', color: '#64748b', fontSize: 13 }}>
+            Loading subscriptions &amp; billing…
+          </div>
+        ) : tab === 'subscriptions' ? (
           <div className="responsive-table">
             <table>
               <thead>
                 <tr>
                   <th>Company</th>
                   <th>Company Admins</th>
-                  <th>Plan & Quota</th>
+                  <th>Plan &amp; Quota</th>
                   <th>Status</th>
-                  <th>Cycle & Price</th>
+                  <th>Cycle &amp; Price</th>
                   <th>Period</th>
-                  <th>Actions</th>
+                  <th style={{ width: 64, textAlign: 'right' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {subs.map(s => (
-                  <tr key={s.companyId}>
-                    <td>
-                      <strong>{s.companyName}</strong>
-                      <small>{s.focalPersonEmail || s.phone || 'No contact info'}</small>
-                    </td>
-                    <td>
-                      {s.admins.length ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                          {s.admins.map(a => (
-                            <span key={a.id} style={{ fontSize: 11.5, color: a.isActive ? '#0f172a' : '#94a3b8' }}>
-                              {a.email} {!a.isActive && '(disabled)'}
-                            </span>
-                          ))}
+                {filteredSubs.map(s => {
+                  const pct = s.maxEmployees > 0 ? Math.min(100, Math.round((s.activeEmployees / s.maxEmployees) * 100)) : 0;
+                  const barColor = pct >= 95 ? '#dc2626' : pct >= 80 ? '#d97706' : '#382665';
+                  return (
+                    <tr key={s.companyId}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 190 }}>
+                          <span
+                            style={{
+                              width: 34,
+                              height: 34,
+                              borderRadius: 9,
+                              background: 'linear-gradient(135deg, #eef2ff, #dbeafe)',
+                              color: '#1e3a8a',
+                              display: 'grid',
+                              placeItems: 'center',
+                              fontWeight: 800,
+                              fontSize: 11,
+                              flexShrink: 0,
+                              border: '1px solid #e2e8f0',
+                            }}
+                          >
+                            {getInitials(s.companyName)}
+                          </span>
+                          <div style={{ minWidth: 0 }}>
+                            <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a', lineHeight: 1.3 }}>{s.companyName}</strong>
+                            <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>{s.focalPersonEmail || s.phone || 'No contact info'}</small>
+                          </div>
                         </div>
-                      ) : (
-                        <small style={{ color: '#b45309' }}>No Company Admin</small>
-                      )}
-                      <button
-                        type="button"
-                        className="link-button"
-                        style={{ marginTop: 4 }}
-                        onClick={() => setAdminModal({ companyId: s.companyId, companyName: s.companyName, email: '', displayName: '', password: '' })}
-                      >
-                        + Add Admin
-                      </button>
-                    </td>
-                    <td>
-                      <strong>{s.planName || 'No Plan'}</strong>
-                      <small>
-                        {s.activeEmployees}{s.maxEmployees > 0 ? ` / ${s.maxEmployees}` : ''} emp
-                        {s.extraEmployees > 0 ? ` (+${s.extraEmployees} paid)` : ''} · {s.maxBranches > 0 ? `${s.maxBranches} branches` : 'Unlimited branches'}
-                      </small>
-                    </td>
-                    <td>
-                      <span className={`status-pill ${badgeClass(s.status)}`}>{s.status}</span>
-                    </td>
-                    <td>
-                      <strong>{s.currency} {s.price.toLocaleString()}</strong>
-                      <small style={{ textTransform: 'capitalize' }}>{s.billingPeriod}</small>
-                    </td>
-                    <td>
-                      <small>{s.startsAt || '—'} → {s.endsAt || '—'}</small>
-                    </td>
-                    <td>
-                      <div className="row-menu" style={{ flexWrap: 'wrap' }}>
-                        <button type="button" onClick={() => openAssign(s)}>Change Plan</button>
-                        {s.subscriptionId && s.maxEmployees > 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExtraModal({
-                                subscriptionId: s.subscriptionId!,
-                                companyName: s.companyName,
-                                unitRate: s.extraEmployeePrice || 0,
-                                currency: s.currency || 'USD',
-                                currentMax: s.maxEmployees,
-                                addSlots: 5,
-                                paymentMethod: 'bank_transfer',
-                                referenceNo: '',
-                              })
-                            }
-                          >
-                            + Extra Employees
-                          </button>
-                        )}
-                        {s.subscriptionId && (
-                          <button type="button" onClick={() => quickRenew(s)}>Renew</button>
-                        )}
-                        {s.subscriptionId && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPayModal({
-                                companyId: s.companyId,
-                                companyName: s.companyName,
-                                subscriptionId: s.subscriptionId,
-                                planId: s.planId,
-                                amount: s.price || 0,
-                                currency: s.currency || 'PKR',
-                                status: 'paid',
-                                paymentMethod: 'bank_transfer',
-                                referenceNo: '',
-                                paidAt: new Date().toISOString().slice(0, 10),
-                                notes: '',
-                              })
-                            }
-                          >
-                            Record Payment
-                          </button>
-                        )}
-                        {s.status === 'active' || s.status === 'trial' ? (
-                          <button type="button" className="danger-link" onClick={() => quickStatus(s, 'suspended')}>
-                            Suspend
-                          </button>
+                      </td>
+                      <td>
+                        {s.admins.length ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                            {s.admins.map(a => (
+                              <span
+                                key={a.id}
+                                style={{
+                                  fontSize: 11.5,
+                                  color: a.isActive ? '#1e293b' : '#94a3b8',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 5,
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    width: 6,
+                                    height: 6,
+                                    borderRadius: '50%',
+                                    background: a.isActive ? '#16a34a' : '#cbd5e1',
+                                    flexShrink: 0,
+                                  }}
+                                />
+                                {a.email}
+                                {!a.isActive && <span style={{ fontSize: 10, color: '#94a3b8' }}>(disabled)</span>}
+                              </span>
+                            ))}
+                          </div>
                         ) : (
-                          <button type="button" onClick={() => quickStatus(s, 'active')}>
-                            Activate
-                          </button>
+                          <span style={{ fontSize: 11.5, color: '#b45309', fontWeight: 600 }}>No Company Admin</span>
                         )}
-                      </div>
+                        <button
+                          type="button"
+                          className="link-button"
+                          style={{ marginTop: 5, fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                          onClick={() => setAdminModal({ companyId: s.companyId, companyName: s.companyName, email: '', displayName: '', password: '' })}
+                        >
+                          + Add Admin
+                        </button>
+                      </td>
+                      <td>
+                        <div style={{ minWidth: 165 }}>
+                          <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>{s.planName || 'No Plan'}</strong>
+                          <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                            {s.activeEmployees}{s.maxEmployees > 0 ? ` / ${s.maxEmployees}` : ''} emp
+                            {s.extraEmployees > 0 ? ` (+${s.extraEmployees} paid)` : ''} · {s.maxBranches > 0 ? `${s.maxBranches} branch${s.maxBranches === 1 ? '' : 'es'}` : 'Unlimited branches'}
+                          </small>
+                          {s.maxEmployees > 0 && (
+                            <div style={{ marginTop: 5, height: 4, width: 120, background: '#e2e8f0', borderRadius: 99, overflow: 'hidden' }}>
+                              <div style={{ width: `${pct}%`, height: '100%', background: barColor, borderRadius: 99 }} />
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <StatusBadge status={s.status} label={s.status === 'none' ? 'No Plan' : undefined} />
+                      </td>
+                      <td>
+                        <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>{s.currency} {s.price.toLocaleString()}</strong>
+                        <small style={{ display: 'block', fontSize: 11, color: '#64748b', textTransform: 'capitalize', marginTop: 2 }}>{s.billingPeriod}</small>
+                      </td>
+                      <td>
+                        <div style={{ fontSize: 11.5, color: '#334155', whiteSpace: 'nowrap' }}>
+                          <div>{s.startsAt || '—'}</div>
+                          <div style={{ color: '#64748b', fontSize: 11 }}>→ {s.endsAt || '—'}</div>
+                        </div>
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <RowMenu items={getRowActions(s)} label={`Actions for ${s.companyName}`} />
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!filteredSubs.length && (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: '#64748b', fontSize: 13 }}>
+                      {subs.length ? 'No companies match your search or status filter.' : 'No companies found.'}
                     </td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
           </div>
-        </div>
-      ) : (
-        <div className="panel">
+        ) : (
           <div className="responsive-table">
             <table>
               <thead>
                 <tr>
-                  <th>Invoice #</th>
+                  <th>Invoice</th>
                   <th>Company</th>
                   <th>Plan</th>
                   <th>Amount</th>
-                  <th>Method</th>
-                  <th>Reference</th>
+                  <th>Method &amp; Reference</th>
                   <th>Status</th>
                   <th>Paid Date</th>
                 </tr>
               </thead>
               <tbody>
-                {payments.map(p => (
+                {filteredPayments.map(p => (
                   <tr key={p.id}>
-                    <td><strong>PAY-{p.id}</strong></td>
-                    <td>{p.companyName}</td>
-                    <td>{p.planName}</td>
-                    <td><strong>{p.currency} {p.amount.toLocaleString()}</strong></td>
-                    <td style={{ textTransform: 'capitalize' }}>{p.paymentMethod.replace(/_/g, ' ')}</td>
-                    <td>{p.referenceNo || '—'}</td>
-                    <td><span className={`status-pill ${badgeClass(p.status)}`}>{p.status}</span></td>
-                    <td>{p.paidAt || '—'}</td>
+                    <td>
+                      <span
+                        style={{
+                          display: 'inline-block',
+                          padding: '3px 8px',
+                          borderRadius: 6,
+                          background: '#f1f5f9',
+                          color: '#0f172a',
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                        }}
+                      >
+                        PAY-{p.id}
+                      </span>
+                      {(p.periodStart || p.periodEnd) && (
+                        <small style={{ display: 'block', fontSize: 10.5, color: '#64748b', marginTop: 4, whiteSpace: 'nowrap' }}>
+                          {p.periodStart || '—'} → {p.periodEnd || '—'}
+                        </small>
+                      )}
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 170 }}>
+                        <span
+                          style={{
+                            width: 30,
+                            height: 30,
+                            borderRadius: 8,
+                            background: 'linear-gradient(135deg, #eef2ff, #dbeafe)',
+                            color: '#1e3a8a',
+                            display: 'grid',
+                            placeItems: 'center',
+                            fontWeight: 800,
+                            fontSize: 10.5,
+                            flexShrink: 0,
+                            border: '1px solid #e2e8f0',
+                          }}
+                        >
+                          {getInitials(p.companyName)}
+                        </span>
+                        <strong style={{ fontSize: 12.5, color: '#0f172a' }}>{p.companyName}</strong>
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        style={{
+                          display: 'inline-block',
+                          padding: '3px 9px',
+                          borderRadius: 999,
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          color: '#334155',
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                        }}
+                      >
+                        {p.planName}
+                      </span>
+                    </td>
+                    <td>
+                      <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>
+                        {p.currency} {p.amount.toLocaleString()}
+                      </strong>
+                      {p.notes && (
+                        <small style={{ display: 'block', fontSize: 10.5, color: '#64748b', marginTop: 2, maxWidth: 190, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.notes}>
+                          {p.notes}
+                        </small>
+                      )}
+                    </td>
+                    <td>
+                      <span style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#1e293b', textTransform: 'capitalize' }}>
+                        {p.paymentMethod.replace(/_/g, ' ')}
+                      </span>
+                      <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2, fontFamily: p.referenceNo ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : undefined }}>
+                        {p.referenceNo || 'No reference'}
+                      </small>
+                    </td>
+                    <td><StatusBadge status={p.status} /></td>
+                    <td style={{ fontSize: 12, color: '#334155', whiteSpace: 'nowrap' }}>{p.paidAt || '—'}</td>
                   </tr>
                 ))}
-                {!payments.length && (
-                  <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#64748b' }}>No payments recorded yet.</td></tr>
+                {!filteredPayments.length && (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: '#64748b', fontSize: 13 }}>
+                      {payments.length ? 'No payments match your search or status filter.' : 'No payments recorded yet.'}
+                    </td>
+                  </tr>
                 )}
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {assignModal && (
         <div className="modal-backdrop" onClick={() => setAssignModal(null)}>
@@ -1120,6 +1423,8 @@ export function SubscriptionsBilling({
           </div>
         </div>
       )}
+      {confirmNode}
+      {passwordConfirmNode}
     </div>
   );
 }

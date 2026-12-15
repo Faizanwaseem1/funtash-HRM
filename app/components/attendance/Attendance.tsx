@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PunchApi, PunchStats } from '@/app/types/hrm';
 import { PageHeader, Summary } from '@/app/components/common/UI';
+import { Tabs } from '@/app/components/common/ui-kit';
 import { AttendanceInspector } from './AttendanceInspector';
 import { CompanyAttendanceGrid } from './CompanyAttendanceGrid';
 import { EmployeeAttendanceExport } from './EmployeeAttendanceExport';
@@ -599,28 +600,16 @@ export function Attendance({
           </div>
         </div>
       )}
-      <div className="tabs">
-        <button
-          type="button"
-          className={tab === 'Live punches' ? 'active' : ''}
-          onClick={() => setTab('Live punches')}
-        >
-          Live biometric feed
-        </button>
-        <button
-          type="button"
-          className={tab === 'Inspector' ? 'active' : ''}
-          onClick={() => setTab('Inspector')}
-        >
-          Employee Inspector
-        </button>
-        <button
-          type="button"
-          className={tab === 'Company' ? 'active' : ''}
-          onClick={() => setTab('Company')}
-        >
-          Company Attendance
-        </button>
+      <div className="panel" style={{ overflow: 'hidden', marginBottom: 16 }}>
+        <Tabs
+          tabs={[
+            { key: 'Live punches', label: 'Live biometric feed' },
+            { key: 'Inspector', label: 'Employee Inspector' },
+            { key: 'Company', label: 'Company Attendance' },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
       </div>
       {tab === 'Company' ? (
         <CompanyAttendanceGrid flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} />

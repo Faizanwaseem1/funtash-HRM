@@ -8,7 +8,7 @@ import { EodReports } from '@/app/components/reports/EodReports';
 import { SystemSettings } from '@/app/components/companies/SystemSettings';
 import { PayrollSettings } from '@/app/components/payroll/PayrollSettings';
 import { apiFetch } from '@/app/lib/leave/csrf-client';
-import { Icon, RowMenu, StatusBadge, Tabs, useConfirm } from '@/app/components/common/ui-kit';
+import { Icon, RowMenu, StatusBadge, Tabs, useConfirm, usePasswordConfirm } from '@/app/components/common/ui-kit';
 
 export function CompanyCard({
   company,
@@ -178,6 +178,7 @@ export function Companies({
   const [payrollRulesOpen, setPayrollRulesOpen] = useState(false);
   const [payrollRulesCompanyId, setPayrollRulesCompanyId] = useState<number | ''>('');
   const [confirm, confirmNode] = useConfirm();
+  const [confirmWithPassword, passwordConfirmNode] = usePasswordConfirm();
 
   const companies = externalCompanies || internalCompanies;
   const setCompanies = (updated: CompanyItem[]) => {
@@ -357,12 +358,19 @@ export function Companies({
       return;
     }
 
-    if (!(await confirm({ title: `Delete "${comp.name}"?`, message: 'This company is removed from HRM.', confirmLabel: 'Delete', danger: true }))) {
-      return;
-    }
+    const password = await confirmWithPassword({
+      title: `Delete "${comp.name}"?`,
+      message: 'This company is permanently removed from HRM.',
+      confirmLabel: 'Delete Company',
+      danger: true,
+    });
+    if (!password) return;
 
     try {
-      let res = await apiFetch(`/api/companies?id=${comp.id}`, { method: 'DELETE' });
+      let res = await apiFetch(`/api/companies?id=${comp.id}`, {
+        method: 'DELETE',
+        body: JSON.stringify({ password }),
+      });
       let data = (await res.json().catch(() => ({}))) as { error?: string; needsLoginConfirm?: boolean; logins?: string[] };
       if (res.status === 409 && data.needsLoginConfirm) {
         if (!(await confirm({
@@ -371,7 +379,10 @@ export function Companies({
           confirmLabel: 'Delete logins too',
           danger: true,
         }))) return;
-        res = await apiFetch(`/api/companies?id=${comp.id}&deleteLogins=1`, { method: 'DELETE' });
+        res = await apiFetch(`/api/companies?id=${comp.id}&deleteLogins=1`, {
+          method: 'DELETE',
+          body: JSON.stringify({ password }),
+        });
         data = (await res.json().catch(() => ({}))) as { error?: string };
       }
       if (!res.ok) {
@@ -776,6 +787,7 @@ export function Companies({
       )}
 
       {confirmNode}
+      {passwordConfirmNode}
     </>
   );
 }
