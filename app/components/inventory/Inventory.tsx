@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { PageHeader } from '@/app/components/common/UI';
-import { Icon, StatusBadge, Tabs } from '@/app/components/common/ui-kit';
+import { Icon, RowMenu, StatusBadge, Tabs } from '@/app/components/common/ui-kit';
 import { useCompanies } from '@/app/hooks/useCompanies';
 import { ITEM_CONDITIONS } from '@/app/lib/inventory/constants';
 import { ReturnInventoryModal } from './ReturnInventoryModal';
@@ -247,6 +247,31 @@ export function Inventory({ flash, selectedCompany }: { flash: (s: string) => vo
         </div>
       </PageHeader>
 
+      <section className="summary-strip" style={{ marginBottom: 16 }}>
+        <div>
+          <p>Total Assets</p>
+          <strong>{items.length}</strong>
+          <small>{categories.length} categories configured</small>
+        </div>
+        <div>
+          <p>Available</p>
+          <strong className="positive">{items.filter(i => i.status === 'available').length}</strong>
+          <small>Ready to allocate</small>
+        </div>
+        <div>
+          <p>Allocated</p>
+          <strong style={{ color: '#2563eb' }}>{items.filter(i => i.status === 'allocated').length}</strong>
+          <small>Currently assigned to staff</small>
+        </div>
+        <div>
+          <p>Expiring / Repair</p>
+          <strong className="negative">
+            {items.filter(i => i.expiryBadge === 'expired' || i.expiryBadge === 'expiring' || i.status === 'under_repair' || i.status === 'lost').length}
+          </strong>
+          <small>Needs attention or renewal</small>
+        </div>
+      </section>
+
       <Tabs
         tabs={[
           { key: 'Items', label: 'Items' },
@@ -258,37 +283,42 @@ export function Inventory({ flash, selectedCompany }: { flash: (s: string) => vo
         onChange={setTab}
       />
 
-      {(tab === 'Items' || tab === 'Allocated') && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-          <input placeholder="Search code, name, serial, Employee ID or name…" value={q} onChange={e => setQ(e.target.value)}
-            style={filterInput} />
-          {companies.length > 1 && (
-            <select value={companyFilter} onChange={e => setCompanyFilter(e.target.value)} style={filterInput}>
-              <option value="">All companies</option>
-              {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          )}
-          <select value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)} style={filterInput}>
-            <option value="">All categories</option>
-            {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          {tab === 'Items' && (
-            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={filterInput}>
-              <option value="">All statuses</option>
-              {['available', 'allocated', 'under_repair', 'retired', 'lost'].map(s => (
-                <option key={s} value={s}>{s.replace('_', ' ')}</option>
-              ))}
-            </select>
-          )}
-          <select value={expiryFilter} onChange={e => setExpiryFilter(e.target.value)} style={filterInput}>
-            <option value="">Any expiry</option>
-            <option value="expired">Expired</option>
-            <option value="expiring">Expiring in 30 days</option>
-          </select>
-        </div>
-      )}
-
       <section className="panel table-panel">
+        {(tab === 'Items' || tab === 'Allocated') && (
+          <div className="table-toolbar" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <div className="inline-search" style={{ flex: '1 1 240px', minWidth: 220 }}>
+              <Icon name="search" size={14} />
+              <input
+                placeholder="Search code, name, serial, Employee ID or name…"
+                value={q}
+                onChange={e => setQ(e.target.value)}
+              />
+            </div>
+            {companies.length > 1 && (
+              <select value={companyFilter} onChange={e => setCompanyFilter(e.target.value)}>
+                <option value="">All companies</option>
+                {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            )}
+            <select value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}>
+              <option value="">All categories</option>
+              {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            {tab === 'Items' && (
+              <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+                <option value="">All statuses</option>
+                {['available', 'allocated', 'under_repair', 'retired', 'lost'].map(s => (
+                  <option key={s} value={s}>{s.replace('_', ' ')}</option>
+                ))}
+              </select>
+            )}
+            <select value={expiryFilter} onChange={e => setExpiryFilter(e.target.value)}>
+              <option value="">Any expiry</option>
+              <option value="expired">Expired</option>
+              <option value="expiring">Expiring in 30 days</option>
+            </select>
+          </div>
+        )}
         {loading ? (
           <p style={{ padding: 20, color: '#64748b' }}>Loading…</p>
         ) : tab === 'Categories' ? (
@@ -308,42 +338,69 @@ export function Inventory({ flash, selectedCompany }: { flash: (s: string) => vo
                   <th>Status</th>
                   <th>{tab === 'Allocated' ? 'Allocated to' : 'Holder'}</th>
                   <th>Expiry</th>
-                  <th></th>
+                  <th style={{ textAlign: 'right', width: 72 }}>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {items.map(item => (
-                  <tr key={item.id}>
-                    <td><button type="button" className="link-btn" onClick={() => openDetail(item)}>{item.assetCode}</button></td>
-                    <td>
-                      <strong>{item.name}</strong>
-                      {(item.brand || item.model) && (
-                        <div style={{ fontSize: 11, color: '#64748b' }}>{[item.brand, item.model].filter(Boolean).join(' · ')}</div>
-                      )}
-                    </td>
-                    <td>{item.category || '—'}</td>
-                    <td>
-                      <StatusBadge status={item.status} tone={STATUS_TONE[item.status] || 'muted'} label={item.status.replace('_', ' ')} />
-                    </td>
-                    <td>{item.status === 'allocated' ? allocatedLabel(item) : (item.holderName || '—')}</td>
-                    <td>
-                      {item.expiryBadge === 'expired' && <StatusBadge status="expired" tone="bad" label="Expired" />}
-                      {item.expiryBadge === 'expiring' && <StatusBadge status="expiring" tone="warn" label="Expiring soon" />}
-                      {!item.expiryBadge && '—'}
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      {item.status === 'available' && (
-                        <button type="button" className="secondary-btn" style={{ padding: '4px 10px' }}
-                          onClick={() => setAllocateFor(item)}>Allocate</button>
-                      )}
-                      {item.status === 'allocated' && item.openAllocationId && (
-                        <button type="button" className="secondary-btn" style={{ padding: '4px 10px' }}
-                          onClick={() => setReturnFor(item)}>Return</button>
-                      )}
-                      <button type="button" className="link-btn" onClick={() => setItemModal(item)}>Edit</button>
-                    </td>
-                  </tr>
-                ))}
+                {items.map(item => {
+                  const actionItems = [
+                    ...(item.status === 'available'
+                      ? [{ label: 'Allocate', icon: 'plus' as const, onClick: () => setAllocateFor(item) }]
+                      : []),
+                    ...(item.status === 'allocated' && item.openAllocationId
+                      ? [{ label: 'Return / Relocate', icon: 'check' as const, onClick: () => setReturnFor(item) }]
+                      : []),
+                    { label: 'Edit', icon: 'edit' as const, onClick: () => setItemModal(item) },
+                  ];
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => openDetail(item)}
+                          style={{
+                            background: '#f8fafc',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: 6,
+                            padding: '4px 9px',
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            color: '#1e293b',
+                            cursor: 'pointer',
+                            fontFamily: 'monospace',
+                          }}
+                        >
+                          {item.assetCode}
+                        </button>
+                      </td>
+                      <td>
+                        <strong style={{ fontSize: 13, color: '#0f172a' }}>{item.name}</strong>
+                        {(item.brand || item.model) && (
+                          <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>{[item.brand, item.model].filter(Boolean).join(' · ')}</div>
+                        )}
+                      </td>
+                      <td>
+                        <span style={{ fontSize: 12, color: '#334155', background: '#f1f5f9', padding: '3px 9px', borderRadius: 999, fontWeight: 500 }}>
+                          {item.category || '—'}
+                        </span>
+                      </td>
+                      <td>
+                        <StatusBadge status={item.status} tone={STATUS_TONE[item.status] || 'muted'} label={item.status.replace('_', ' ')} />
+                      </td>
+                      <td style={{ fontSize: 12.5, color: '#334155' }}>
+                        {item.status === 'allocated' ? allocatedLabel(item) : (item.holderName || '—')}
+                      </td>
+                      <td>
+                        {item.expiryBadge === 'expired' && <StatusBadge status="expired" tone="bad" label="Expired" />}
+                        {item.expiryBadge === 'expiring' && <StatusBadge status="expiring" tone="warn" label="Expiring soon" />}
+                        {!item.expiryBadge && '—'}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <RowMenu label={`Actions for ${item.assetCode}`} items={actionItems} />
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
