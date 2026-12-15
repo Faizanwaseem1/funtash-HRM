@@ -35,6 +35,7 @@ const ALL: Page[] = [...PAGES];
 const RULE_LIST: Rule[] = [
   { prefix: '/api/auth', read: 'open', write: 'open' },
   { prefix: '/api/public', read: 'open', write: 'open' },
+  { prefix: '/api/support', read: 'open', write: 'open' },
   { prefix: '/api/me', read: 'open', write: 'open' },
   { prefix: '/api/branding', read: 'open', write: 'open' },
   { prefix: '/api/notifications', read: 'open', write: 'open' },

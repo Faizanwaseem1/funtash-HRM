@@ -44,6 +44,8 @@ export function Overview({
   selectedCompany,
   deviceId = '',
   hasBiometric = true,
+  isSuper = false,
+  hasAnnouncements = true,
 }: {
   setActive: (s: string) => void;
   openModal: (m: Modal) => void;
@@ -52,6 +54,8 @@ export function Overview({
   /** Top-bar device filter ('' = all devices). Filtered on the server. */
   deviceId?: string;
   hasBiometric?: boolean;
+  isSuper?: boolean;
+  hasAnnouncements?: boolean;
 }) {
   const [composeOpen, setComposeOpen] = useState(false);
   const [employees, setEmployees] = useState<EmployeeApi[]>([]);
@@ -197,9 +201,15 @@ export function Overview({
         title="Good morning"
         desc="Unified employee, payroll, and attendance management"
       >
-        <button type="button" className="primary-btn" onClick={() => setComposeOpen(true)}>
-          <Icon name="mail" /> Compose Message
-        </button>
+        {isSuper ? (
+          <button type="button" className="primary-btn" onClick={() => setComposeOpen(true)}>
+            <Icon name="mail" /> Compose Message
+          </button>
+        ) : hasAnnouncements ? (
+          <button type="button" className="primary-btn" onClick={() => openModal('announcement')}>
+            <Icon name="mail" /> New Announcement
+          </button>
+        ) : null}
       </PageHeader>
       <section className="metrics" aria-label="Live HR overview">
         <Metric icon={<Icon name="users" size={18} />} title="Verified employees" value={String(employeeCount)} trend="Synced from uFace800" tone="blue" />
@@ -365,7 +375,7 @@ export function Overview({
           {!events.length && <div className="empty-feed">No upcoming holidays, leave or birthdays.</div>}
         </article>
       </section>
-      {composeOpen && (
+      {isSuper && composeOpen && (
         <ComposeMessageModal recipientFallback={employeeCount} close={() => setComposeOpen(false)} flash={flash} />
       )}
     </>

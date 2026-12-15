@@ -37,6 +37,7 @@ import { DeviceFilter, useDeviceFilter } from '@/app/components/common/DeviceFil
 import { sessionFromAuth, roleLabel, type AuthPayload } from '@/app/lib/auth/session-client';
 import { SidebarAvatar } from '@/app/components/layout/SidebarAvatar';
 import { AdminProfileModal } from '@/app/components/layout/AdminProfileModal';
+import { SupportModal } from '@/app/components/layout/SupportModal';
 
 // Pages where the top-bar device filter is active. Other pages (no device data) show it greyed out.
 const DEVICE_FILTER_PAGES = ['Overview', 'Employees', 'Attendance', 'Payroll', 'Biometric Devices'];
@@ -65,6 +66,7 @@ export default function Home() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [adminProfileDropdownOpen, setAdminProfileDropdownOpen] = useState(false);
   const [adminProfileModalOpen, setAdminProfileModalOpen] = useState(false);
+  const [supportModalOpen, setSupportModalOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [employees, setEmployees] = useState(seedEmployees);
   const [designations, setDesignations] = useState<DesignationItem[]>([]);
@@ -652,6 +654,17 @@ export default function Home() {
           )}
 
           <div className="top-actions" style={{ position: 'relative' }}>
+            {!isSuper && (
+              <button
+                type="button"
+                className="secondary-btn btn-sm"
+                onClick={() => setSupportModalOpen(true)}
+                title="Contact Support"
+                style={{ marginRight: 6 }}
+              >
+                ? Support
+              </button>
+            )}
             <button
               type="button"
               className={`icon-button notification-button ${notificationsOpen ? 'is-active' : ''}`}
@@ -812,7 +825,16 @@ export default function Home() {
           )}
           {active === 'Subscription Plans' && isSuper && <PlansManager flash={flash} />}
           {active === 'Overview' && (
-            <Overview setActive={navigate} openModal={setModal} flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} hasBiometric={isSuper || pageAllowed('Biometric Devices')} />
+            <Overview
+              setActive={navigate}
+              openModal={setModal}
+              flash={flash}
+              selectedCompany={selectedCompany}
+              deviceId={deviceId}
+              hasBiometric={isSuper || pageAllowed('Biometric Devices')}
+              isSuper={isSuper}
+              hasAnnouncements={isSuper || pageAllowed('Announcements')}
+            />
           )}
           {active === 'Employees' && (
             <Employees
@@ -875,6 +897,14 @@ export default function Home() {
         cardLabelStyle={cardLabel}
         cardValueStyle={cardValue}
         onNavigateUsersAccess={() => navigate('Users & Access')}
+      />
+
+      <SupportModal
+        open={supportModalOpen}
+        onClose={() => setSupportModalOpen(false)}
+        flash={flash}
+        planCode={session?.subscription?.planCode}
+        planName={session?.subscription?.planName}
       />
 
       {modal && (

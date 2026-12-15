@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { DbClient } from '@/db';
 import { getRuntimeEnv } from '@/app/lib/runtime';
 import { PLAN_MODULES, parsePlanFeatures } from '@/app/lib/saas/plans';
+import { loadSupportSettings } from '@/app/api/super-admin/support-settings/route';
 
 const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 
@@ -10,7 +11,8 @@ export const dynamic = 'force-dynamic';
 /** GET /api/public/plans — public active SaaS plans + primary brand info (no auth required). */
 export async function GET() {
   try {
-    const [brandRow, planRows] = await Promise.all([
+    const [supportCfg, brandRow, planRows] = await Promise.all([
+      loadSupportSettings(),
       db()
         .prepare(
           `SELECT c.name, c.logo_url, c.focal_person_email, c.phone
@@ -36,8 +38,8 @@ export async function GET() {
       brand: {
         name: brandRow?.name || 'HRM Platform',
         logoUrl: brandRow?.logo_url || null,
-        email: brandRow?.focal_person_email || null,
-        phone: brandRow?.phone || null,
+        email: supportCfg.supportEmail || brandRow?.focal_person_email || null,
+        phone: supportCfg.supportWhatsapp || brandRow?.phone || null,
       },
       modules: PLAN_MODULES,
       plans: (planRows.results || []).map(r => ({

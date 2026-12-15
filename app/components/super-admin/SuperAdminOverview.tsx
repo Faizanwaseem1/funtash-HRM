@@ -70,6 +70,15 @@ export function SuperAdminOverview({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [supportForm, setSupportForm] = useState({
+    supportEmail: '',
+    supportWhatsapp: '',
+    supportHours: 'Mon–Sat, 9:00 AM – 6:00 PM',
+    enterprisePriorityNote: '24/7 Priority Support & Dedicated Onboarding Specialist',
+  });
+  const [savingSupport, setSavingSupport] = useState(false);
+  const [supportMsg, setSupportMsg] = useState('');
 
   const load = () => {
     setLoading(true);
@@ -103,6 +112,44 @@ export function SuperAdminOverview({
     }
   };
 
+  const openSupportSettings = async () => {
+    setSupportMsg('');
+    setSupportOpen(true);
+    try {
+      const r = await fetch('/api/super-admin/support-settings', { cache: 'no-store' });
+      if (r.ok) {
+        const d = (await r.json()) as typeof supportForm;
+        setSupportForm({
+          supportEmail: d.supportEmail || '',
+          supportWhatsapp: d.supportWhatsapp || '',
+          supportHours: d.supportHours || 'Mon–Sat, 9:00 AM – 6:00 PM',
+          enterprisePriorityNote: d.enterprisePriorityNote || '24/7 Priority Support & Dedicated Onboarding Specialist',
+        });
+      }
+    } catch { /* ignore */ }
+  };
+
+  const saveSupportSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSupportMsg('');
+    setSavingSupport(true);
+    try {
+      const r = await fetch('/api/super-admin/support-settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(supportForm),
+      });
+      const d = (await r.json()) as { error?: string };
+      if (!r.ok) {
+        setSupportMsg(d.error || 'Could not save support settings.');
+        return;
+      }
+      setSupportOpen(false);
+    } finally {
+      setSavingSupport(false);
+    }
+  };
+
   if (loading) {
     return <div className="panel" style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>Loading platform metrics…</div>;
   }
@@ -119,6 +166,9 @@ export function SuperAdminOverview({
         title="Platform Overview"
         desc="SaaS tenants, active subscriptions, revenue, and company admin coverage."
       >
+        <button type="button" className="secondary-btn" onClick={openSupportSettings} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          Support Settings
+        </button>
         <button type="button" className="secondary-btn" onClick={() => onNavigate('Subscription Plans')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Icon name="star" size={14} />
           Manage Plans
@@ -333,6 +383,73 @@ export function SuperAdminOverview({
           </table>
         </div>
       </div>
+
+      {supportOpen && (
+        <div className="modal-backdrop" onClick={() => setSupportOpen(false)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 520 }}>
+            <div className="modal-header">
+              <div>
+                <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: '#2563eb', textTransform: 'uppercase' }}>Platform Support</p>
+                <h2>Support Contact Settings</h2>
+              </div>
+              <button type="button" className="modal-close-btn" onClick={() => setSupportOpen(false)}>✕</button>
+            </div>
+            <form onSubmit={saveSupportSettings}>
+              <div className="modal-body">
+                {supportMsg && (
+                  <div style={{ marginBottom: 12, padding: '9px 12px', background: '#fef2f2', color: '#b91c1c', borderRadius: 8, fontSize: 12.5 }}>
+                    {supportMsg}
+                  </div>
+                )}
+                <div className="form-grid">
+                  <label className="field wide">
+                    <span>Support Email Address (Starter, Business, Enterprise)</span>
+                    <input
+                      type="email"
+                      value={supportForm.supportEmail}
+                      onChange={e => setSupportForm({ ...supportForm, supportEmail: e.target.value })}
+                      placeholder="support@yourcompany.com"
+                    />
+                  </label>
+                  <label className="field">
+                    <span>WhatsApp Support Number (Business &amp; Enterprise)</span>
+                    <input
+                      type="text"
+                      value={supportForm.supportWhatsapp}
+                      onChange={e => setSupportForm({ ...supportForm, supportWhatsapp: e.target.value })}
+                      placeholder="+92 300 1234567"
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Business Hours (for Business Plan)</span>
+                    <input
+                      type="text"
+                      value={supportForm.supportHours}
+                      onChange={e => setSupportForm({ ...supportForm, supportHours: e.target.value })}
+                      placeholder="Mon–Sat, 9:00 AM – 6:00 PM"
+                    />
+                  </label>
+                  <label className="field wide">
+                    <span>Enterprise Priority &amp; Onboarding Note</span>
+                    <input
+                      type="text"
+                      value={supportForm.enterprisePriorityNote}
+                      onChange={e => setSupportForm({ ...supportForm, enterprisePriorityNote: e.target.value })}
+                      placeholder="24/7 Priority Support & Dedicated Onboarding Specialist"
+                    />
+                  </label>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="secondary-btn" onClick={() => setSupportOpen(false)}>Cancel</button>
+                <button type="submit" className="primary-btn" disabled={savingSupport}>
+                  {savingSupport ? 'Saving…' : 'Save Support Settings'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -185,7 +185,7 @@ function summarize(provider: string, results: SendOutcome['results']): SendOutco
 export async function sendCompanyEmail(
   env: PlatformEmailEnv,
   companyId: number,
-  mail: { to: string[]; subject: string; html: string; text: string },
+  mail: { to: string[]; subject: string; html: string; text: string; fromName?: string; replyTo?: string },
   override?: { smtp: SmtpConfig; from: string; senderName: string; replyTo: string },
 ): Promise<SendOutcome> {
   const s = await getSender(env.DB, companyId);
@@ -207,8 +207,8 @@ export async function sendCompanyEmail(
       const error = (e as Error).message;
       return summarize('your own email', mail.to.map(to => ({ to, ok: false, error })));
     }
-    const name = override?.senderName ?? s.senderName;
-    const replyTo = override?.replyTo ?? s.replyTo;
+    const name = override?.senderName ?? mail.fromName ?? s.senderName;
+    const replyTo = override?.replyTo ?? mail.replyTo ?? s.replyTo;
     const messages: MailMessage[] = mail.to.map(to => ({ fromEmail: from, fromName: name || undefined, replyTo: replyTo || null, to, subject: mail.subject, html: mail.html, text: mail.text }));
     let results: SendOutcome['results'];
     try {
@@ -230,9 +230,9 @@ export async function sendCompanyEmail(
   if (!provider) {
     return { status: 'not_configured', provider: 'none', accepted: 0, failed: 0, results: [], message: 'No email account connected. Connect your own email in Sender settings.' };
   }
-  const fromName = s.senderName || env.COMMUNICATION_SENDER_NAME || 'HRM';
+  const fromName = mail.fromName || s.senderName || env.COMMUNICATION_SENDER_NAME || 'HRM';
   const fromEmail = String(env.COMMUNICATION_SENDER_EMAIL);
-  const replyTo = s.replyTo || null;
+  const replyTo = mail.replyTo || s.replyTo || null;
 
   if (provider === 'SMTP') {
     const port = Number(env.SMTP_PORT || 465);
