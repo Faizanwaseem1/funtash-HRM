@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '@/app/components/common/UI';
 import { apiFetch } from '@/app/lib/leave/csrf-client';
 import { useCompanies } from '@/app/hooks/useCompanies';
-import { Icon, StatusBadge, Tabs } from '@/app/components/common/ui-kit';
+import { Icon, RowMenu, StatusBadge, Tabs } from '@/app/components/common/ui-kit';
 
 /**
  * Users & Access: every HRM login, its role (rights), company, display name and status.
@@ -33,6 +33,13 @@ const ROLE_INFO: Record<string, { label: string; color: string; bg: string; righ
 
 const when = (ms: number | null) =>
   ms ? new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Never';
+
+function getInitials(name: string) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'US';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
 
 /** Tell the admin shell to reload the signed-in user's name/company (after editing your own login). */
 const refreshSession = () => { try { window.dispatchEvent(new Event('hrm:refresh-session')); } catch { /* ignore */ } };
@@ -84,89 +91,166 @@ export function UsersAccess({ flash }: { flash: (s: string) => void }) {
   const isSuper = me?.role === 'super_admin';
   const counts = (r: string) => users.filter(u => u.role === r).length;
 
-  const th = { textAlign: 'left' as const, padding: '10px 12px', fontSize: 11.5, color: '#64748b', textTransform: 'uppercase' as const };
-  const td = { padding: '12px', borderTop: '1px solid #f1f5f9', fontSize: 13.5, verticalAlign: 'middle' as const };
-
   return (
-    <>
-      <PageHeader eyebrow="SECURITY" title="Users & Access" desc="Who can log in to HRM, what they can do, and their password status.">
-        {tab === 'logins' && <button type="button" className="primary-btn" onClick={() => setCreating(true)}><Icon name="plus" /> Add login</button>}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <PageHeader eyebrow="SUPER ADMIN · SECURITY" title="Users & Access" desc="Who can log in to HRM, what they can do, and their password status.">
+        {tab === 'logins' && (
+          <button type="button" className="primary-btn" onClick={() => setCreating(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Icon name="plus" size={14} /> Add login
+          </button>
+        )}
       </PageHeader>
 
       {error && <div className="device-alert error"><strong>{error}</strong></div>}
 
-      <div style={{ marginBottom: 14 }}>
-        <Tabs tabs={[{ key: 'logins' as const, label: 'Logins' }, { key: 'roles' as const, label: 'Roles & page access', badge: roles.length || '' }]} value={tab} onChange={setTab} />
-      </div>
-
-      {tab === 'roles' ? (
-        <RolesManager roles={roles} pages={allPages} flash={flash} onChanged={(r) => { setRoles(r); load(); }} />
-      ) : (
-      <>
-
-      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 14 }}>
-        {Object.entries(ROLE_INFO).filter(([r]) => isSuper || r !== 'super_admin').map(([r, info]) => (
-          <button key={r} type="button" onClick={() => setRoleFilter(roleFilter === r ? 'all' : r)}
-            style={{ textAlign: 'left', background: '#fff', border: `1px solid ${roleFilter === r ? info.color : '#e2e8f0'}`, borderRadius: 12, padding: '12px 14px', cursor: 'pointer' }}>
-            <span style={{ background: info.bg, color: info.color, fontWeight: 800, fontSize: 11.5, padding: '3px 8px', borderRadius: 6 }}>{info.label}</span>
-            <b style={{ float: 'right', fontSize: 20, color: '#0f172a' }}>{counts(r)}</b>
-            <p style={{ margin: '8px 0 0', fontSize: 12, color: '#64748b' }}>{info.rights}</p>
-          </button>
-        ))}
-      </section>
+      {tab === 'logins' && (
+        <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+          {Object.entries(ROLE_INFO).filter(([r]) => isSuper || r !== 'super_admin').map(([r, info]) => {
+            const active = roleFilter === r;
+            return (
+              <button
+                key={r}
+                type="button"
+                className="metric-card"
+                onClick={() => setRoleFilter(active ? 'all' : r)}
+                style={{
+                  textAlign: 'left',
+                  display: 'block',
+                  background: '#fff',
+                  border: `1px solid ${active ? info.color : '#e2e8f0'}`,
+                  boxShadow: active ? `0 0 0 2px ${info.bg}` : undefined,
+                  padding: '14px 16px',
+                  cursor: 'pointer',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ background: info.bg, color: info.color, fontWeight: 700, fontSize: 11.5, padding: '3px 9px', borderRadius: 999 }}>{info.label}</span>
+                  <strong style={{ fontSize: 20, color: '#0f172a' }}>{counts(r)}</strong>
+                </div>
+                <p style={{ margin: '8px 0 0', fontSize: 12, color: '#64748b', lineHeight: 1.4 }}>{info.rights}</p>
+              </button>
+            );
+          })}
+        </section>
+      )}
 
       <section className="panel" style={{ padding: 0, overflow: 'hidden' }}>
-        <div style={{ padding: '12px 14px', display: 'flex', gap: 10, alignItems: 'center', borderBottom: '1px solid #e2e8f0' }}>
-          <input placeholder="Search name, email or company…" value={search} onChange={e => setSearch(e.target.value)}
-            style={{ height: 36, borderRadius: 8, border: '1px solid #cbd5e1', padding: '0 10px', fontSize: 13, width: 280 }} />
-          {roleFilter !== 'all' && <button type="button" className="secondary-btn" onClick={() => setRoleFilter('all')}>Show all roles</button>}
-          <span style={{ marginLeft: 'auto', fontSize: 12.5, color: '#64748b' }}>{shown.length} login{shown.length === 1 ? '' : 's'}</span>
-        </div>
-        <div className="responsive-table">
-          <table>
-            <thead>
-              <tr><th style={th}>Login</th><th style={th}>Role</th><th style={th}>Company</th><th style={th}>Status</th><th style={th}>Last login</th><th style={th} /></tr>
-            </thead>
-            <tbody>
-              {shown.map(u => {
-                const info = ROLE_INFO[u.role] || ROLE_INFO.employee;
-                const locked = u.lockedUntil && u.lockedUntil > Date.now();
-                return (
-                  <tr key={u.id}>
-                    <td style={td}>
-                      <b style={{ color: '#0f172a' }}>{u.displayName || u.email}</b>{u.id === me?.id && <span style={{ color: '#64748b' }}> (you)</span>}
-                      {u.displayName && <span style={{ display: 'block', fontSize: 12, color: '#475569' }}>{u.email}{u.designation ? ` · ${u.designation}` : ''}</span>}
-                      {!u.displayName && u.designation && <span style={{ display: 'block', fontSize: 12, color: '#475569' }}>{u.designation}</span>}
-                      <span style={{ display: 'block', fontSize: 12, color: '#64748b' }}>{u.employeeName ? `${u.employeeName} · ${u.employeeCode}` : 'Not linked to an employee'}</span>
-                    </td>
-                    <td style={td}>
-                      <span style={{ background: info.bg, color: info.color, fontWeight: 700, fontSize: 12, padding: '3px 8px', borderRadius: 6 }}>{info.label}</span>
-                      {u.role !== 'super_admin' && (
-                        <span style={{ display: 'block', fontSize: 12, color: u.accessRoleName ? '#382665' : '#94a3b8', marginTop: 4 }}>
-                          {u.accessRoleName ? `Panel role: ${u.accessRoleName}` : u.role === 'employee' ? 'Portal only' : 'Panel role: Company admin'}
-                        </span>
-                      )}
-                    </td>
-                    <td style={td}>{u.role === 'super_admin' ? 'All companies' : u.companyName || '—'}</td>
-                    <td style={td}>
-                      {!u.isActive ? <StatusBadge status="inactive" label="Disabled" />
-                        : locked ? <StatusBadge status="pending" label="Locked (wrong password)" />
-                          : <StatusBadge status="active" />}
-                    </td>
-                    <td style={{ ...td, fontSize: 12.5, color: '#475569' }}>{when(u.lastLoginAt)}</td>
-                    <td style={{ ...td, textAlign: 'right' }}>
-                      <button type="button" className="secondary-btn btn-sm" onClick={() => setEditing(u)}><Icon name="edit" /> Edit</button>
-                    </td>
+        <Tabs
+          tabs={[
+            { key: 'logins' as const, label: 'Logins', badge: users.length || '' },
+            { key: 'roles' as const, label: 'Roles & page access', badge: roles.length || '' },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+
+        {tab === 'roles' ? (
+          <div style={{ padding: 16 }}>
+            <RolesManager roles={roles} pages={allPages} flash={flash} onChanged={(r) => { setRoles(r); load(); }} />
+          </div>
+        ) : (
+          <>
+            <div className="table-toolbar" style={{ flexWrap: 'wrap', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: 1 }}>
+                <div className="inline-search" style={{ minWidth: 240, flex: '1 1 240px', maxWidth: 360 }}>
+                  <Icon name="search" size={14} />
+                  <input placeholder="Search name, email or company…" value={search} onChange={e => setSearch(e.target.value)} />
+                </div>
+                {roleFilter !== 'all' && (
+                  <button type="button" className="secondary-btn btn-sm" onClick={() => setRoleFilter('all')}>
+                    Show all roles
+                  </button>
+                )}
+              </div>
+              <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>
+                {shown.length} login{shown.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            <div className="responsive-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Login</th>
+                    <th>Role</th>
+                    <th>Company</th>
+                    <th>Status</th>
+                    <th>Last Login</th>
+                    <th style={{ width: 64, textAlign: 'right' }}>Action</th>
                   </tr>
-                );
-              })}
-              {!shown.length && <tr><td colSpan={6} style={{ ...td, textAlign: 'center', color: '#64748b' }}>No logins.</td></tr>}
-            </tbody>
-          </table>
-        </div>
+                </thead>
+                <tbody>
+                  {shown.map(u => {
+                    const info = ROLE_INFO[u.role] || ROLE_INFO.employee;
+                    const locked = u.lockedUntil && u.lockedUntil > Date.now();
+                    const labelName = u.displayName || u.email;
+                    return (
+                      <tr key={u.id}>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 200 }}>
+                            <span style={{ width: 34, height: 34, borderRadius: 9, background: 'linear-gradient(135deg, #eef2ff, #dbeafe)', color: '#1e3a8a', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 11, flexShrink: 0, border: '1px solid #e2e8f0' }}>
+                              {getInitials(labelName)}
+                            </span>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <strong style={{ fontSize: 12.5, color: '#0f172a' }}>{labelName}</strong>
+                                {u.id === me?.id && (
+                                  <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: '#eef2ff', color: '#382665' }}>You</span>
+                                )}
+                              </div>
+                              {u.displayName && (
+                                <small style={{ display: 'block', fontSize: 11, color: '#475569', marginTop: 1 }}>
+                                  {u.email}{u.designation ? ` · ${u.designation}` : ''}
+                                </small>
+                              )}
+                              {!u.displayName && u.designation && (
+                                <small style={{ display: 'block', fontSize: 11, color: '#475569', marginTop: 1 }}>{u.designation}</small>
+                              )}
+                              <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 1 }}>
+                                {u.employeeName ? `${u.employeeName} · ${u.employeeCode}` : 'Not linked to an employee'}
+                              </small>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <span style={{ background: info.bg, color: info.color, fontWeight: 700, fontSize: 11.5, padding: '3px 9px', borderRadius: 999, display: 'inline-block' }}>
+                            {info.label}
+                          </span>
+                          {u.role !== 'super_admin' && (
+                            <small style={{ display: 'block', fontSize: 11, color: u.accessRoleName ? '#382665' : '#94a3b8', marginTop: 4 }}>
+                              {u.accessRoleName ? `Panel role: ${u.accessRoleName}` : u.role === 'employee' ? 'Portal only' : 'Panel role: Company admin'}
+                            </small>
+                          )}
+                        </td>
+                        <td style={{ fontSize: 12.5, color: '#334155' }}>
+                          {u.role === 'super_admin' ? 'All companies' : u.companyName || '—'}
+                        </td>
+                        <td>
+                          {!u.isActive ? <StatusBadge status="inactive" label="Disabled" />
+                            : locked ? <StatusBadge status="pending" label="Locked" />
+                              : <StatusBadge status="active" />}
+                        </td>
+                        <td style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>{when(u.lastLoginAt)}</td>
+                        <td style={{ textAlign: 'right' }}>
+                          <RowMenu
+                            label={`Actions for ${labelName}`}
+                            items={[
+                              { label: 'Edit Login', icon: 'edit', onClick: () => setEditing(u) },
+                            ]}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {!shown.length && (
+                    <tr><td colSpan={6} style={{ textAlign: 'center', padding: 36, color: '#64748b', fontSize: 13 }}>No logins match your filter.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </section>
-      </>
-      )}
 
       {editing && me && (
         <EditUser user={editing} me={me} companies={companies} roles={roles} flash={flash} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); loadRoles(); }} />
@@ -174,7 +258,7 @@ export function UsersAccess({ flash }: { flash: (s: string) => void }) {
       {creating && me && (
         <CreateUser me={me} companies={companies} employees={employees} existing={users} roles={roles} flash={flash} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); load(); loadRoles(); }} />
       )}
-    </>
+    </div>
   );
 }
 
