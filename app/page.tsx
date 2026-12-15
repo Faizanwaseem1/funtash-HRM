@@ -129,7 +129,6 @@ export default function Home() {
   const pageAllowed = (item: string) => {
     if (isSuper) return true;
     if (!accessReady) return false;
-    if (item === 'Users & Access' || item === 'Activity Log') return false;
     if (item === 'Video Meetings') return session?.role === 'admin' && !roleUser; // never for role users
     return session?.pages ? session.pages.includes(item) : false;
   };
@@ -823,6 +822,8 @@ export default function Home() {
               flash={flash}
               selectedCompany={selectedCompany}
               deviceId={deviceId}
+              hasInventory={isSuper || pageAllowed('Inventory')}
+              hasPerformance={isSuper || pageAllowed('Performance')}
             />
           )}
           {active === 'Attendance' && <Attendance flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} />}
@@ -852,8 +853,8 @@ export default function Home() {
           )}
           {active === 'Holidays' && <Holidays flash={flash} />}
           {active === 'Inventory' && <Inventory flash={flash} selectedCompany={selectedCompany} />}
-          {active === 'Users & Access' && isSuper && <UsersAccess flash={flash} />}
-          {active === 'Activity Log' && isSuper && <ActivityLog flash={flash} />}
+          {active === 'Users & Access' && pageAllowed('Users & Access') && <UsersAccess flash={flash} />}
+          {active === 'Activity Log' && pageAllowed('Activity Log') && <ActivityLog flash={flash} />}
           </>}
         </div>
       </section>

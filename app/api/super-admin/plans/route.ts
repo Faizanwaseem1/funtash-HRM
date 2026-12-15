@@ -51,6 +51,7 @@ export async function GET(req: Request) {
       maxEmployees: Number(r.max_employees ?? 0),
       maxBranches: Number(r.max_branches ?? 0),
       maxAdmins: Number(r.max_admins ?? 0),
+      maxDevices: Number(r.max_devices ?? 0),
       features: parsePlanFeatures(r.features_json),
       highlights: parseHighlights(r.highlights_json),
       isPopular: Boolean(r.is_popular),
@@ -87,8 +88,8 @@ export async function POST(req: Request) {
   const res = await db()
     .prepare(
       `INSERT INTO subscription_plans
-       (code, name, description, monthly_price, quarterly_price, annual_price, extra_employee_price, currency, max_employees, max_branches, max_admins, features_json, highlights_json, is_popular, cta_label, is_active, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (code, name, description, monthly_price, quarterly_price, annual_price, extra_employee_price, currency, max_employees, max_branches, max_admins, max_devices, features_json, highlights_json, is_popular, cta_label, is_active, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       code,
@@ -102,6 +103,7 @@ export async function POST(req: Request) {
       Math.max(0, Math.round(Number(body.maxEmployees ?? 0) || 0)),
       Math.max(0, Math.round(Number(body.maxBranches ?? 0) || 0)),
       Math.max(0, Math.round(Number(body.maxAdmins ?? 0) || 0)),
+      Math.max(0, Math.round(Number(body.maxDevices ?? 0) || 0)),
       JSON.stringify(features),
       JSON.stringify(highlights),
       body.isPopular ? 1 : 0,
@@ -137,7 +139,7 @@ export async function PUT(req: Request) {
     .prepare(
       `UPDATE subscription_plans
           SET name = ?, description = ?, monthly_price = ?, quarterly_price = ?, annual_price = ?, extra_employee_price = ?,
-              currency = ?, max_employees = ?, max_branches = ?, max_admins = ?, features_json = ?, highlights_json = ?,
+              currency = ?, max_employees = ?, max_branches = ?, max_admins = ?, max_devices = ?, features_json = ?, highlights_json = ?,
               is_popular = ?, cta_label = ?, is_active = ?, sort_order = ?, updated_at = ?
         WHERE id = ?`,
     )
@@ -152,6 +154,7 @@ export async function PUT(req: Request) {
       Math.max(0, Math.round(Number(body.maxEmployees ?? 0) || 0)),
       Math.max(0, Math.round(Number(body.maxBranches ?? 0) || 0)),
       Math.max(0, Math.round(Number(body.maxAdmins ?? 0) || 0)),
+      Math.max(0, Math.round(Number(body.maxDevices ?? 0) || 0)),
       JSON.stringify(features),
       JSON.stringify(highlights),
       body.isPopular ? 1 : 0,

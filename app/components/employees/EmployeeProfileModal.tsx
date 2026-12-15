@@ -21,6 +21,8 @@ export function EmployeeProfileModal({
   statusBusy = false,
   onAllocateInventory,
   assetsRefreshKey = 0,
+  hasInventory = true,
+  hasPerformance = true,
 }: {
   employee: Employee;
   onClose: () => void;
@@ -35,6 +37,8 @@ export function EmployeeProfileModal({
   onStaffIdSaved?: (staffId: string) => void;
   onAllocateInventory?: () => void;
   assetsRefreshKey?: number;
+  hasInventory?: boolean;
+  hasPerformance?: boolean;
 }) {
   const empCode = empIdOf(employee);
   const isActive = String(employee.status || 'active').toLowerCase() !== 'inactive';
@@ -259,32 +263,34 @@ export function EmployeeProfileModal({
             <EmployeeDocuments employeeId={Number((employee as any).id)} />
           </div>
 
-          <div style={{ marginTop: '16px' }}>
-            <h4
-              style={{
-                margin: '0 0 10px',
-                fontSize: '13px',
-                color: '#0f172a',
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                letterSpacing: '.05em',
-              }}
-            >
-              6. Assets
-            </h4>
-            <EmployeeAssets
-              employeeId={Number((employee as any).id)}
-              editable
-              refreshKey={assetsRefreshKey}
-              flash={flash}
-              onChanged={() => {
-                window.dispatchEvent(new Event('hrm:inventory-changed'));
-              }}
-            />
-          </div>
+          {hasInventory && (
+            <div style={{ marginTop: '16px' }}>
+              <h4
+                style={{
+                  margin: '0 0 10px',
+                  fontSize: '13px',
+                  color: '#0f172a',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '.05em',
+                }}
+              >
+                6. Assets
+              </h4>
+              <EmployeeAssets
+                employeeId={Number((employee as any).id)}
+                editable
+                refreshKey={assetsRefreshKey}
+                flash={flash}
+                onChanged={() => {
+                  window.dispatchEvent(new Event('hrm:inventory-changed'));
+                }}
+              />
+            </div>
+          )}
 
           <StatusHistory employeeId={Number((employee as any).id)} />
-          <PerformanceSummary employeeId={Number((employee as any).id)} />
+          {hasPerformance && <PerformanceSummary employeeId={Number((employee as any).id)} />}
         </div>
 
         <div className="modal-footer" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>

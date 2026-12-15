@@ -20,9 +20,10 @@ const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 export const PAGES = [
   'Overview', 'Employees', 'Attendance', 'Payroll', 'Leave', 'Performance', 'Announcements',
   'Companies', 'Designations', 'Holidays', 'Biometric Devices', 'Inventory', 'Reports',
+  'Users & Access', 'Activity Log',
 ] as const;
 export type Page = (typeof PAGES)[number];
-export const SUPER_ONLY_PAGES = ['Platform Overview', 'Subscriptions & Plans', 'Billing & Payments', 'Users & Access', 'Activity Log'] as const;
+export const SUPER_ONLY_PAGES = ['Platform Overview', 'Subscriptions & Plans', 'Billing & Payments'] as const;
 
 /** 'open' = no page check (login, own profile, own payslip, meetings). 'super' = super admin only. Else: the pages that may use it. */
 type Need = 'open' | 'super' | Page[];
@@ -42,9 +43,9 @@ const RULE_LIST: Rule[] = [
   { prefix: '/api/livekit', read: 'open', write: 'open' },
 
   { prefix: '/api/super-admin', read: 'super', write: 'super' },
-  { prefix: '/api/users', read: 'super', write: 'super' },
-  { prefix: '/api/access-roles', read: 'super', write: 'super' },
-  { prefix: '/api/activity', read: 'super', write: 'super' },
+  { prefix: '/api/users', read: P('Users & Access'), write: P('Users & Access') },
+  { prefix: '/api/access-roles', read: P('Users & Access'), write: P('Users & Access') },
+  { prefix: '/api/activity', read: P('Activity Log'), write: P('Activity Log') },
 
   // Creating / resetting Employee Portal logins for their own company's staff.
   { prefix: '/api/employees/send-logins', read: P('Employees'), write: P('Employees') },

@@ -27,6 +27,8 @@ export function Employees({
   flash,
   selectedCompany,
   deviceId = '',
+  hasInventory = true,
+  hasPerformance = true,
 }: {
   employees: Employee[];
   setEmployees: (v: Employee[]) => void;
@@ -35,6 +37,8 @@ export function Employees({
   selectedCompany?: string;
   /** Top-bar device filter ('' = all devices). Filtered on the server. */
   deviceId?: string;
+  hasInventory?: boolean;
+  hasPerformance?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [withoutDeviceCode, setWithoutDeviceCode] = useState<number | null>(null);
@@ -672,12 +676,12 @@ export function Employees({
                         items={[
                           { label: 'View profile', icon: 'user', onClick: () => setSelectedEmployee(e) },
                           { label: 'Edit', icon: 'edit', onClick: () => setEditingEmployee(e) },
-                          {
+                          ...(hasInventory ? [{
                             label: 'Allocate inventory',
-                            icon: 'plus',
+                            icon: 'plus' as const,
                             onClick: () => openAllocate(e),
                             disabled: String(e.status || 'active').toLowerCase() === 'inactive',
-                          },
+                          }] : []),
                           { label: 'Delete', icon: 'trash', danger: true, onClick: () => handleDeleteEmployee(e) },
                         ]}
                       />
@@ -719,8 +723,10 @@ export function Employees({
             setSelectedEmployee(null);
             setEditingEmployee(emp);
           }}
-          onAllocateInventory={() => openAllocate(selectedEmployee)}
+          onAllocateInventory={hasInventory ? () => openAllocate(selectedEmployee) : undefined}
           assetsRefreshKey={assetsRefreshKey}
+          hasInventory={hasInventory}
+          hasPerformance={hasPerformance}
         />
       )}
 

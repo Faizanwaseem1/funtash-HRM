@@ -996,6 +996,7 @@ export const subscriptionPlans = mysqlTable('subscription_plans', {
   maxEmployees: int('max_employees').notNull().default(0), // 0 = unlimited
   maxBranches: int('max_branches').notNull().default(0), // 0 = unlimited
   maxAdmins: int('max_admins').notNull().default(0), // 0 = unlimited
+  maxDevices: int('max_devices').notNull().default(0), // 0 = unlimited
   featuresJson: text('features_json').notNull(), // JSON array of enabled PAGES/modules
   highlightsJson: text('highlights_json'), // JSON array of marketing bullet points
   isPopular: boolean('is_popular').notNull().default(false),

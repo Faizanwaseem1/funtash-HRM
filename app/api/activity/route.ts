@@ -11,11 +11,15 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
  * Super admin only: every add / edit / delete made by company admins and role users.
  */
 export async function GET(request: Request) {
-  const g = await requireAuth(request, { roles: ['super_admin'], skipCsrf: true });
+  const g = await requireAuth(request, { roles: ['super_admin', 'company_admin'], skipCsrf: true });
   if (!g.ok) return g.response;
   const s = new URL(request.url).searchParams;
   const where: string[] = [];
   const binds: (string | number)[] = [];
+  if (g.ctx.user.role !== 'super_admin') {
+    where.push('a.company_id = ?');
+    binds.push(Number(g.ctx.user.companyId ?? -1));
+  }
   const from = s.get('from') || '';
   const to = s.get('to') || '';
   if (DATE.test(from)) { where.push('a.created_at >= ?'); binds.push(Date.parse(from + 'T00:00:00+05:00')); }
@@ -39,8 +43,10 @@ export async function GET(request: Request) {
          ${W} ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?`,
     ).bind(...binds, limit + 1, offset).all<Record<string, unknown>>()).results ?? [];
     const people = (await db().prepare(
-      'SELECT DISTINCT user_id, user_name, user_email FROM activity_log ORDER BY user_name',
-    ).all<{ user_id: number; user_name: string; user_email: string }>()).results ?? [];
+      g.ctx.user.role !== 'super_admin'
+        ? 'SELECT DISTINCT user_id, user_name, user_email FROM activity_log WHERE company_id = ? ORDER BY user_name'
+        : 'SELECT DISTINCT user_id, user_name, user_email FROM activity_log ORDER BY user_name',
+    ).bind(...(g.ctx.user.role !== 'super_admin' ? [Number(g.ctx.user.companyId ?? -1)] : [])).all<{ user_id: number; user_name: string; user_email: string }>()).results ?? [];
     return NextResponse.json({
       entries: rows.slice(0, limit).map(r => ({
         id: Number(r.id), userId: Number(r.user_id), userName: String(r.user_name || r.user_email || ''), userEmail: String(r.user_email || ''),

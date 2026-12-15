@@ -3,6 +3,7 @@ import {
   agentLastSeen, companyScope, deviceSelect, publicDevice, requireDeviceAdmin, runtime, toMs, validateDevice,
   type DeviceInput,
 } from '@/app/lib/biometric/device-store';
+import { checkDeviceLimit } from '@/app/lib/saas/plans';
 
 /** GET /api/biometric/devices — devices for the Biometric Devices page + connector status. */
 export async function GET(request: Request) {
@@ -48,6 +49,16 @@ export async function POST(request: Request) {
   const companyId = Number(body.companyId);
   const company = await runtime.DB.prepare('SELECT id FROM companies WHERE id = ?').bind(companyId).first<{ id: number }>();
   if (!company) return NextResponse.json({ error: 'That company no longer exists.', fields: { companyId: 'Choose a company.' } }, { status: 400 });
+
+  if (guard.ctx.user.role !== 'super_admin') {
+    const devLimit = await checkDeviceLimit(companyId);
+    if (!devLimit.allowed) {
+      return NextResponse.json(
+        { error: `Biometric machine limit reached for your ${devLimit.planName || 'current'} plan (${devLimit.current}/${devLimit.max} machines). Upgrade to Enterprise for unlimited machines.` },
+        { status: 403 },
+      );
+    }
+  }
 
   const host = String(body.host).trim();
   const port = Number(body.port ?? 4370);

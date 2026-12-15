@@ -7,9 +7,9 @@ import { PAGES } from '@/app/lib/auth/access';
 const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 
 /** Super admin only (also enforced in guard.ts). */
-async function superOnly(request: Request) {
+async function roleAdmin(request: Request) {
   const safe = ['GET', 'HEAD'].includes(request.method.toUpperCase());
-  return requireAuth(request, { roles: ['super_admin'], skipCsrf: safe });
+  return requireAuth(request, { roles: ['super_admin', 'company_admin'], skipCsrf: safe });
 }
 
 function cleanPages(v: unknown) {
@@ -35,14 +35,14 @@ async function list() {
 
 /** GET /api/access-roles → { roles, pages } */
 export async function GET(request: Request) {
-  const g = await superOnly(request);
+  const g = await roleAdmin(request);
   if (!g.ok) return g.response;
   return NextResponse.json({ roles: await list(), pages: PAGES });
 }
 
 /** POST { name, pages[] } */
 export async function POST(request: Request) {
-  const g = await superOnly(request);
+  const g = await roleAdmin(request);
   if (!g.ok) return g.response;
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const name = String(b.name ?? '').trim().slice(0, 60);
@@ -58,12 +58,15 @@ export async function POST(request: Request) {
 
 /** PATCH { id, name?, pages? } — takes effect on the users' next click (no sign-out needed). */
 export async function PATCH(request: Request) {
-  const g = await superOnly(request);
+  const g = await roleAdmin(request);
   if (!g.ok) return g.response;
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const id = Number(b.id);
-  const row = await db().prepare('SELECT id, name, pages FROM access_roles WHERE id = ?').bind(id).first<{ id: number; name: string; pages: string }>();
+  const row = await db().prepare('SELECT id, name, pages, is_system FROM access_roles WHERE id = ?').bind(id).first<{ id: number; name: string; pages: string; is_system: number }>();
   if (!row) return NextResponse.json({ error: 'Role not found.' }, { status: 404 });
+  if (Number(row.is_system) === 1 && g.ctx.user.role !== 'super_admin') {
+    return NextResponse.json({ error: 'System default role can only be modified by Super Admin.' }, { status: 403 });
+  }
   const name = b.name !== undefined ? String(b.name).trim().slice(0, 60) : row.name;
   if (!name) return NextResponse.json({ error: 'The role needs a name.' }, { status: 400 });
   if (name.toLowerCase() !== row.name.toLowerCase()
@@ -82,7 +85,7 @@ export async function PATCH(request: Request) {
  * Deleting the ready-made role makes M the new ready-made role (the default for company admins without a role).
  */
 export async function DELETE(request: Request) {
-  const g = await superOnly(request);
+  const g = await roleAdmin(request);
   if (!g.ok) return g.response;
   const q = new URL(request.url).searchParams;
   const id = Number(q.get('id'));
@@ -90,6 +93,9 @@ export async function DELETE(request: Request) {
   const row = await db().prepare('SELECT is_system FROM access_roles WHERE id = ?').bind(id).first<{ is_system: number }>();
   if (!row) return NextResponse.json({ error: 'Role not found.' }, { status: 404 });
   const system = Number(row.is_system) === 1;
+  if (system && g.ctx.user.role !== 'super_admin') {
+    return NextResponse.json({ error: 'System default role can only be deleted by Super Admin.' }, { status: 403 });
+  }
   if (moveTo) {
     if (moveTo === id || !(await db().prepare('SELECT 1 FROM access_roles WHERE id = ?').bind(moveTo).first())) {
       return NextResponse.json({ error: 'Choose another existing role to move the logins to.' }, { status: 400 });

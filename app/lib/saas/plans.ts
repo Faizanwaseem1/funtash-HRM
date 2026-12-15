@@ -36,7 +36,7 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
     .prepare(
       `SELECT s.id AS sub_id, s.plan_id, s.status, s.billing_period, s.price, s.currency, s.extra_employees,
               s.starts_at, s.ends_at,
-              p.code AS plan_code, p.name AS plan_name, p.max_employees, p.extra_employee_price, p.max_branches, p.max_admins, p.features_json, p.is_active AS plan_active
+              p.code AS plan_code, p.name AS plan_name, p.max_employees, p.extra_employee_price, p.max_branches, p.max_admins, p.max_devices, p.features_json, p.is_active AS plan_active
          FROM company_subscriptions s
          JOIN subscription_plans p ON p.id = s.plan_id
         WHERE s.company_id = ?
@@ -60,6 +60,7 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
       extra_employee_price: number;
       max_branches: number;
       max_admins: number;
+      max_devices: number;
       features_json: string;
       plan_active: number;
     }>()
@@ -85,6 +86,7 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
       extraEmployeePrice: 0,
       maxBranches: 0,
       maxAdmins: 0,
+      maxDevices: 0,
       allowedPages: [],
       isBlocked: true,
       blockReason: 'No active subscription plan is assigned to this company. Contact the Super Admin.',
@@ -128,6 +130,7 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
     extraEmployeePrice: Number(row.extra_employee_price ?? 0),
     maxBranches: Number(row.max_branches ?? 0),
     maxAdmins: Number(row.max_admins ?? 0),
+    maxDevices: Number(row.max_devices ?? 0),
     allowedPages: features,
     isBlocked: !isPaidOrTrial,
     blockReason,
@@ -231,6 +234,27 @@ export async function checkAdminLimit(companyId: number): Promise<{ allowed: boo
     allowed: current < ent.maxAdmins,
     current,
     max: ent.maxAdmins,
+    planName: ent.planName,
+  };
+}
+
+export async function checkDeviceLimit(companyId: number): Promise<{ allowed: boolean; current: number; max: number; planName: string | null }> {
+  const ent = await loadCompanyEntitlement(companyId);
+  if (!ent || ent.isBlocked || !ent.allowedPages.includes('Biometric Devices')) {
+    return { allowed: false, current: 0, max: ent?.maxDevices ?? 0, planName: ent?.planName ?? null };
+  }
+  if (!ent.maxDevices || ent.maxDevices <= 0) {
+    return { allowed: true, current: 0, max: 0, planName: ent.planName };
+  }
+  const row = await db()
+    .prepare(`SELECT COUNT(*) AS cnt FROM biometric_devices WHERE company_id = ? AND is_enabled = 1`)
+    .bind(companyId)
+    .first<{ cnt: number }>();
+  const current = Number(row?.cnt ?? 0);
+  return {
+    allowed: current < ent.maxDevices,
+    current,
+    max: ent.maxDevices,
     planName: ent.planName,
   };
 }

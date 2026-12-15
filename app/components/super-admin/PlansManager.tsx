@@ -16,6 +16,7 @@ export type PlanItem = {
   maxEmployees: number;
   maxBranches: number;
   maxAdmins: number;
+  maxDevices: number;
   features: string[];
   highlights: string[];
   isPopular: boolean;
@@ -62,6 +63,7 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
       maxEmployees: 25,
       maxBranches: 5,
       maxAdmins: 1,
+      maxDevices: 0,
       features: ['Overview', 'Employees', 'Attendance', 'Leave', 'Holidays', 'Companies'],
       highlights: ['Manual check-in/out', 'Employee records, leave and holidays', 'Email support'],
       isPopular: false,
@@ -265,6 +267,10 @@ export function PlansManager({ flash }: { flash: (s: string) => void }) {
                   <label className="field">
                     <span>Max Admin Logins (0 = Unlimited)</span>
                     <input type="number" min={0} value={editing.maxAdmins ?? 0} onChange={e => setEditing({ ...editing, maxAdmins: Number(e.target.value) })} />
+                  </label>
+                  <label className="field">
+                    <span>Max Biometric Machines (0 = Unlimited)</span>
+                    <input type="number" min={0} value={editing.maxDevices ?? 0} onChange={e => setEditing({ ...editing, maxDevices: Number(e.target.value) })} />
                   </label>
                   <label className="field">
                     <span>CTA Button Text</span>
