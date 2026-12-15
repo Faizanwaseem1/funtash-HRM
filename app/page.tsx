@@ -643,12 +643,14 @@ export default function Home() {
             <kbd>⌘ K</kbd>
           </label>
 
-          <DeviceFilter
-            deviceId={deviceId}
-            onChange={setDeviceId}
-            selectedCompany={selectedCompany}
-            disabled={!DEVICE_FILTER_PAGES.includes(active)}
-          />
+          {(isSuper || pageAllowed('Biometric Devices')) && (
+            <DeviceFilter
+              deviceId={deviceId}
+              onChange={setDeviceId}
+              selectedCompany={selectedCompany}
+              disabled={!DEVICE_FILTER_PAGES.includes(active)}
+            />
+          )}
 
           <div className="top-actions" style={{ position: 'relative' }}>
             <button
@@ -811,7 +813,7 @@ export default function Home() {
           )}
           {active === 'Subscription Plans' && isSuper && <PlansManager flash={flash} />}
           {active === 'Overview' && (
-            <Overview setActive={navigate} openModal={setModal} flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} />
+            <Overview setActive={navigate} openModal={setModal} flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} hasBiometric={isSuper || pageAllowed('Biometric Devices')} />
           )}
           {active === 'Employees' && (
             <Employees
@@ -838,7 +840,7 @@ export default function Home() {
               selectedCompany={selectedCompany}
             />
           )}
-          {active === 'Companies' && <Companies openModal={setModal} flash={flash} />}
+          {active === 'Companies' && <Companies openModal={setModal} flash={flash} isSuper={isSuper} />}
           {active === 'Designations' && (
             <Designations
               designations={designations}

@@ -43,6 +43,7 @@ export function Overview({
   flash,
   selectedCompany,
   deviceId = '',
+  hasBiometric = true,
 }: {
   setActive: (s: string) => void;
   openModal: (m: Modal) => void;
@@ -50,6 +51,7 @@ export function Overview({
   selectedCompany?: string;
   /** Top-bar device filter ('' = all devices). Filtered on the server. */
   deviceId?: string;
+  hasBiometric?: boolean;
 }) {
   const [composeOpen, setComposeOpen] = useState(false);
   const [employees, setEmployees] = useState<EmployeeApi[]>([]);
@@ -73,14 +75,13 @@ export function Overview({
       try {
         const [employeeResponse, punchResponse] = await Promise.all([
           fetch(withDevice('/api/employees', deviceId), { cache: 'no-store' }),
-          fetch(withDevice('/api/biometric/punch', deviceId), { cache: 'no-store' }),
+          hasBiometric ? fetch(withDevice('/api/biometric/punch', deviceId), { cache: 'no-store' }) : Promise.resolve(null),
         ]);
-        if (!employeeResponse.ok || !punchResponse.ok) throw new Error('Live HR data unavailable');
+        if (!employeeResponse.ok) throw new Error('Live HR data unavailable');
         const employeeData = (await employeeResponse.json()) as { employees: EmployeeApi[] };
-        const punchData = (await punchResponse.json()) as {
-          punches: PunchApi[];
-          stats: PunchStats;
-        };
+        const punchData = punchResponse && punchResponse.ok
+          ? ((await punchResponse.json()) as { punches: PunchApi[]; stats: PunchStats })
+          : { punches: [], stats: { totalPunches: 0, recognized: 0, unmatched: 0, devices: 0, firstPunch: null, lastPunch: null } };
         if (active) {
           setEmployees(employeeData.employees.filter(e => companyMatch(e.company_name)));
           setPunches(punchData.punches.filter(p => companyMatch(p.company_name)));
@@ -97,7 +98,7 @@ export function Overview({
       active = false;
       window.clearInterval(timer);
     };
-  }, [selectedCompany, deviceId]);
+  }, [selectedCompany, deviceId, hasBiometric]);
 
   // Upcoming events: real holidays + approved leave (refreshed every 5 minutes).
   useEffect(() => {
@@ -202,7 +203,7 @@ export function Overview({
       </PageHeader>
       <section className="metrics" aria-label="Live HR overview">
         <Metric icon={<Icon name="users" size={18} />} title="Verified employees" value={String(employeeCount)} trend="Synced from uFace800" tone="blue" />
-        <Metric icon={<Icon name="check" size={18} />} title="Punches today" value={String(stats.recognized)} trend="Live biometric records" tone="green" />
+        <Metric icon={<Icon name="check" size={18} />} title={hasBiometric ? 'Punches today' : 'Manual attendance'} value={hasBiometric ? String(stats.recognized) : String(employees.length)} trend={hasBiometric ? 'Live biometric records' : 'Manual check-in/out'} tone="green" />
         <Metric icon={<Icon name="clock" size={18} />} title="First punch" value={showTime(stats.firstPunch)} trend="Asia/Karachi time" tone="amber" />
         <Metric
           icon={<Icon name="device" size={18} />}

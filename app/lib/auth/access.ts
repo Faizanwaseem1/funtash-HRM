@@ -46,8 +46,8 @@ const RULE_LIST: Rule[] = [
   { prefix: '/api/access-roles', read: 'super', write: 'super' },
   { prefix: '/api/activity', read: 'super', write: 'super' },
 
-  // Creating / resetting logins belongs to Users & Access (super admin only).
-  { prefix: '/api/employees/send-logins', read: 'super', write: 'super' },
+  // Creating / resetting Employee Portal logins for their own company's staff.
+  { prefix: '/api/employees/send-logins', read: P('Employees'), write: P('Employees') },
   { prefix: '/api/communications/broadcast', read: 'super', write: 'super' },
   { prefix: '/api/employees/loans', read: P('Payroll'), write: P('Payroll') },
   { prefix: '/api/employees/files', read: P('Employees'), write: P('Employees') },

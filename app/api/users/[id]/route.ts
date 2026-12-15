@@ -3,6 +3,7 @@ import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { checkPasswordStrength, hashPassword } from '@/app/lib/auth/password';
 import { ROLES, USER_SELECT, canManage, forbidden, publicUser, requireUserAdmin, type Role } from '@/app/lib/auth/users-admin';
+import { checkAdminLimit } from '@/app/lib/saas/plans';
 
 const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 type Ctx = { params: Promise<{ id: string }> };
@@ -17,8 +18,8 @@ export async function PATCH(request: Request, { params }: Ctx) {
   if (!g.ok) return g.response;
   const me = g.ctx.user;
   const id = Number((await params).id);
-  const target = await db().prepare('SELECT id, role, company_id, employee_id FROM users WHERE id = ?').bind(id)
-    .first<{ id: number; role: string; company_id: number | null; employee_id: number | null }>();
+  const target = await db().prepare('SELECT id, role, company_id, employee_id, is_active FROM users WHERE id = ?').bind(id)
+    .first<{ id: number; role: string; company_id: number | null; employee_id: number | null; is_active: number }>();
   if (!target) return NextResponse.json({ error: 'Account not found.' }, { status: 404 });
   if (!canManage(me, target)) return forbidden();
 
@@ -50,6 +51,24 @@ export async function PATCH(request: Request, { params }: Ctx) {
     if (self && !b.isActive) return forbidden('You cannot disable your own login.');
     sets.push('is_active = ?'); binds.push(b.isActive ? 1 : 0);
     if (!b.isActive) revoke = true;
+  }
+
+  const nextRole = String(b.role ?? target.role);
+  const nextActive = b.isActive === undefined ? Boolean(target.is_active) : Boolean(b.isActive);
+  const nextCompanyId = b.companyId !== undefined && me.role === 'super_admin'
+    ? (b.companyId == null || b.companyId === '' ? null : Number(b.companyId))
+    : target.company_id;
+  const becomingActiveAdmin = nextRole === 'company_admin' && nextActive && nextCompanyId != null && (
+    target.role !== 'company_admin' || !target.is_active || Number(target.company_id) !== Number(nextCompanyId)
+  );
+  if (becomingActiveAdmin && nextCompanyId != null) {
+    const adminLimit = await checkAdminLimit(Number(nextCompanyId));
+    if (!adminLimit.allowed) {
+      return NextResponse.json(
+        { error: `Admin login limit reached for ${adminLimit.planName || 'this'} plan (${adminLimit.current}/${adminLimit.max} active admin logins).` },
+        { status: 403 },
+      );
+    }
   }
   if (b.password) {
     const strength = checkPasswordStrength(String(b.password));

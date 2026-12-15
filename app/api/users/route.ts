@@ -3,6 +3,7 @@ import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { checkPasswordStrength, hashPassword } from '@/app/lib/auth/password';
 import { EMAIL_RE, ROLES, USER_SELECT, forbidden, publicUser, requireUserAdmin, type Role } from '@/app/lib/auth/users-admin';
+import { checkAdminLimit } from '@/app/lib/saas/plans';
 
 const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 const clean = (v: unknown, max = 80) => String(v ?? '').trim().slice(0, max) || null;
@@ -75,6 +76,15 @@ export async function POST(request: Request) {
 
   if (await db().prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) {
     return NextResponse.json({ error: 'A login with this email already exists.', fields: { email: 'Already used.' } }, { status: 409 });
+  }
+  if (role === 'company_admin' && companyId) {
+    const adminLimit = await checkAdminLimit(companyId);
+    if (!adminLimit.allowed) {
+      return NextResponse.json(
+        { error: `Admin login limit reached for ${adminLimit.planName || 'this'} plan (${adminLimit.current}/${adminLimit.max} active admin logins). Upgrade the plan to add more admins.` },
+        { status: 403 },
+      );
+    }
   }
   if (employeeId) {
     const emp = await db().prepare('SELECT company_id FROM employees WHERE id = ?').bind(employeeId).first<{ company_id: number }>();

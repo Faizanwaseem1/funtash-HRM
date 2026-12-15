@@ -34,9 +34,9 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
 
   const row = await db()
     .prepare(
-      `SELECT s.id AS sub_id, s.plan_id, s.status, s.billing_period, s.price, s.currency,
+      `SELECT s.id AS sub_id, s.plan_id, s.status, s.billing_period, s.price, s.currency, s.extra_employees,
               s.starts_at, s.ends_at,
-              p.code AS plan_code, p.name AS plan_name, p.max_employees, p.max_branches, p.features_json, p.is_active AS plan_active
+              p.code AS plan_code, p.name AS plan_name, p.max_employees, p.extra_employee_price, p.max_branches, p.max_admins, p.features_json, p.is_active AS plan_active
          FROM company_subscriptions s
          JOIN subscription_plans p ON p.id = s.plan_id
         WHERE s.company_id = ?
@@ -51,12 +51,15 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
       billing_period: string;
       price: number;
       currency: string;
+      extra_employees: number;
       starts_at: string;
       ends_at: string;
       plan_code: string;
       plan_name: string;
       max_employees: number;
+      extra_employee_price: number;
       max_branches: number;
+      max_admins: number;
       features_json: string;
       plan_active: number;
     }>()
@@ -77,7 +80,11 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
       startsAt: null,
       endsAt: null,
       maxEmployees: 0,
+      baseMaxEmployees: 0,
+      extraEmployees: 0,
+      extraEmployeePrice: 0,
       maxBranches: 0,
+      maxAdmins: 0,
       allowedPages: [],
       isBlocked: true,
       blockReason: 'No active subscription plan is assigned to this company. Contact the Super Admin.',
@@ -98,6 +105,10 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
   else if (effectiveStatus === 'expired') blockReason = `Your ${row.plan_name} subscription expired on ${row.ends_at}. Please renew with the Super Admin.`;
   else if (effectiveStatus === 'past_due') blockReason = 'Your company subscription payment is past due. Please settle the invoice to restore access.';
 
+  const baseMaxEmployees = Number(row.max_employees ?? 0);
+  const extraEmployees = Number(row.extra_employees ?? 0);
+  const effectiveMaxEmployees = baseMaxEmployees > 0 ? baseMaxEmployees + Math.max(0, extraEmployees) : 0;
+
   return {
     companyId: cid,
     hasSubscription: true,
@@ -111,21 +122,49 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
     currency: row.currency || 'PKR',
     startsAt: row.starts_at,
     endsAt: row.ends_at,
-    maxEmployees: Number(row.max_employees ?? 0),
+    maxEmployees: effectiveMaxEmployees,
+    baseMaxEmployees,
+    extraEmployees,
+    extraEmployeePrice: Number(row.extra_employee_price ?? 0),
     maxBranches: Number(row.max_branches ?? 0),
+    maxAdmins: Number(row.max_admins ?? 0),
     allowedPages: features,
     isBlocked: !isPaidOrTrial,
     blockReason,
   };
 }
 
-export async function checkEmployeeLimit(companyId: number): Promise<{ allowed: boolean; current: number; max: number; planName: string | null }> {
+export async function checkEmployeeLimit(
+  companyId: number,
+  additionalCount = 1,
+): Promise<{
+  allowed: boolean;
+  current: number;
+  max: number;
+  planName: string | null;
+  extraEmployeePrice: number;
+  currency: string;
+}> {
   const ent = await loadCompanyEntitlement(companyId);
   if (!ent || ent.isBlocked) {
-    return { allowed: false, current: 0, max: ent?.maxEmployees ?? 0, planName: ent?.planName ?? null };
+    return {
+      allowed: false,
+      current: 0,
+      max: ent?.maxEmployees ?? 0,
+      planName: ent?.planName ?? null,
+      extraEmployeePrice: ent?.extraEmployeePrice ?? 0,
+      currency: ent?.currency ?? 'USD',
+    };
   }
   if (!ent.maxEmployees || ent.maxEmployees <= 0) {
-    return { allowed: true, current: 0, max: 0, planName: ent.planName };
+    return {
+      allowed: true,
+      current: 0,
+      max: 0,
+      planName: ent.planName,
+      extraEmployeePrice: ent.extraEmployeePrice,
+      currency: ent.currency,
+    };
   }
   const row = await db()
     .prepare(`SELECT COUNT(*) AS cnt FROM employees WHERE company_id = ? AND lower(status) NOT IN ('terminated', 'resigned', 'inactive')`)
@@ -133,10 +172,12 @@ export async function checkEmployeeLimit(companyId: number): Promise<{ allowed: 
     .first<{ cnt: number }>();
   const current = Number(row?.cnt ?? 0);
   return {
-    allowed: current < ent.maxEmployees,
+    allowed: current + additionalCount <= ent.maxEmployees,
     current,
     max: ent.maxEmployees,
     planName: ent.planName,
+    extraEmployeePrice: ent.extraEmployeePrice,
+    currency: ent.currency,
   };
 }
 
@@ -149,16 +190,47 @@ export async function checkBranchLimit(companyId: number, branchName: string | n
   if (!b || !ent.maxBranches || ent.maxBranches <= 0) {
     return { allowed: true, current: 0, max: ent.maxBranches, planName: ent.planName };
   }
-  const rows = await db()
-    .prepare(`SELECT DISTINCT lower(TRIM(branch)) AS b FROM employees WHERE company_id = ? AND branch IS NOT NULL AND TRIM(branch) != ''`)
-    .bind(companyId)
-    .all<{ b: string }>();
-  const existing = new Set((rows.results || []).map(r => r.b));
+  const [empRows, branchRows] = await Promise.all([
+    db()
+      .prepare(`SELECT DISTINCT lower(TRIM(branch)) AS b FROM employees WHERE company_id = ? AND branch IS NOT NULL AND TRIM(branch) != ''`)
+      .bind(companyId)
+      .all<{ b: string }>(),
+    db()
+      .prepare(`SELECT DISTINCT lower(TRIM(name)) AS b FROM company_branches WHERE company_id = ?`)
+      .bind(companyId)
+      .all<{ b: string }>()
+      .catch(() => ({ results: [] as { b: string }[] })),
+  ]);
+  const existing = new Set([
+    ...(empRows.results || []).map(r => r.b),
+    ...(branchRows.results || []).map(r => r.b),
+  ]);
   const allowed = existing.has(b.toLowerCase()) || existing.size < ent.maxBranches;
   return {
     allowed,
     current: existing.size,
     max: ent.maxBranches,
+    planName: ent.planName,
+  };
+}
+
+export async function checkAdminLimit(companyId: number): Promise<{ allowed: boolean; current: number; max: number; planName: string | null }> {
+  const ent = await loadCompanyEntitlement(companyId);
+  if (!ent || ent.isBlocked) {
+    return { allowed: false, current: 0, max: ent?.maxAdmins ?? 0, planName: ent?.planName ?? null };
+  }
+  if (!ent.maxAdmins || ent.maxAdmins <= 0) {
+    return { allowed: true, current: 0, max: 0, planName: ent.planName };
+  }
+  const row = await db()
+    .prepare(`SELECT COUNT(*) AS cnt FROM users WHERE company_id = ? AND role = 'company_admin' AND is_active = 1`)
+    .bind(companyId)
+    .first<{ cnt: number }>();
+  const current = Number(row?.cnt ?? 0);
+  return {
+    allowed: current < ent.maxAdmins,
+    current,
+    max: ent.maxAdmins,
     planName: ent.planName,
   };
 }

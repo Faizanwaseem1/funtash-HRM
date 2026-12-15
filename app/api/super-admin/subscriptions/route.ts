@@ -21,9 +21,9 @@ export async function GET(req: Request) {
       .prepare(
         `SELECT c.id AS company_id, c.name AS company_name, c.is_active AS company_active,
                 c.focal_person_name, c.focal_person_email, c.phone, c.address,
-                s.id AS sub_id, s.plan_id, s.status AS sub_status, s.billing_period, s.price, s.currency,
+                s.id AS sub_id, s.plan_id, s.status AS sub_status, s.billing_period, s.price, s.currency, s.extra_employees,
                 s.starts_at, s.ends_at, s.auto_renew, s.notes,
-                p.name AS plan_name, p.code AS plan_code, p.max_employees, p.max_branches, p.features_json,
+                p.name AS plan_name, p.code AS plan_code, p.max_employees, p.extra_employee_price, p.max_branches, p.features_json,
                 (SELECT COUNT(*) FROM employees e WHERE e.company_id = c.id AND lower(e.status) NOT IN ('terminated','resigned','inactive')) AS active_employees
            FROM companies c
            LEFT JOIN company_subscriptions s ON s.id = (
@@ -79,7 +79,10 @@ export async function GET(req: Request) {
       endsAt,
       autoRenew: Boolean(r.auto_renew),
       notes: r.notes ? String(r.notes) : '',
-      maxEmployees: Number(r.max_employees ?? 0),
+      maxEmployees: Number(r.max_employees ?? 0) > 0 ? Number(r.max_employees ?? 0) + Math.max(0, Number(r.extra_employees ?? 0)) : 0,
+      baseMaxEmployees: Number(r.max_employees ?? 0),
+      extraEmployees: Number(r.extra_employees ?? 0),
+      extraEmployeePrice: Number(r.extra_employee_price ?? 0),
       maxBranches: Number(r.max_branches ?? 0),
       activeEmployees: Number(r.active_employees ?? 0),
       features: parsePlanFeatures(r.features_json),
@@ -191,6 +194,52 @@ export async function PATCH(req: Request) {
 
   const existing = await db().prepare('SELECT * FROM company_subscriptions WHERE id = ?').bind(id).first<Record<string, unknown>>();
   if (!existing) return NextResponse.json({ error: 'Subscription not found.' }, { status: 404 });
+
+  if (body.action === 'add_extra_employees') {
+    const addSlots = Math.max(1, Math.round(Number(body.addSlots || 0)));
+    const plan = await db()
+      .prepare('SELECT extra_employee_price, currency FROM subscription_plans WHERE id = ?')
+      .bind(Number(existing.plan_id))
+      .first<{ extra_employee_price: number; currency: string }>();
+    const unitRate = Number(plan?.extra_employee_price ?? 0);
+    const totalCost = body.amount !== undefined && body.amount !== ''
+      ? Math.max(0, Number(body.amount) || 0)
+      : Number((addSlots * unitRate).toFixed(2));
+    const nextExtra = Number(existing.extra_employees ?? 0) + addSlots;
+    const now = Date.now();
+
+    await db()
+      .prepare('UPDATE company_subscriptions SET extra_employees = ?, updated_at = ? WHERE id = ?')
+      .bind(nextExtra, now, id)
+      .run();
+
+    if (body.recordPayment !== false && totalCost > 0) {
+      const today = new Date().toISOString().slice(0, 10);
+      await db()
+        .prepare(
+          `INSERT INTO subscription_payments
+           (company_id, subscription_id, plan_id, amount, currency, status, payment_method, reference_no, paid_at, period_start, period_end, notes, recorded_by, created_at)
+           VALUES (?, ?, ?, ?, ?, 'paid', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          Number(existing.company_id),
+          id,
+          Number(existing.plan_id),
+          Math.round(totalCost),
+          String(plan?.currency || existing.currency || 'USD'),
+          String(body.paymentMethod || 'bank_transfer'),
+          String(body.referenceNo || '').trim() || null,
+          today,
+          today,
+          String(existing.ends_at || today),
+          `Added ${addSlots} extra employee slot(s) @ ${unitRate}/emp`,
+          guard.ctx.user.id,
+          now,
+        )
+        .run();
+    }
+    return NextResponse.json({ ok: true, extraEmployees: nextExtra });
+  }
 
   if (body.action === 'renew') {
     const today = new Date().toISOString().slice(0, 10);

@@ -153,12 +153,14 @@ export function Companies({
   employees: externalEmployees,
   openModal,
   flash: externalFlash,
+  isSuper = false,
 }: {
   companies?: CompanyItem[];
   setCompanies?: (c: CompanyItem[]) => void;
   employees?: Employee[];
   openModal: (m: Modal) => void;
   flash?: (s: string) => void;
+  isSuper?: boolean;
 }) {
   const [internalCompanies, setInternalCompanies] = useState<CompanyItem[]>(
     externalCompanies || []
@@ -166,7 +168,12 @@ export function Companies({
   const [editingCompany, setEditingCompany] = useState<CompanyItem | null>(null);
   const [addingCompany, setAddingCompany] = useState(false);
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<'companies' | 'settings'>('companies');
+  const [tab, setTab] = useState<'companies' | 'branches' | 'settings'>('companies');
+  const [branches, setBranches] = useState<{ id: number; name: string; address: string; fromEmployeesOnly?: boolean }[]>([]);
+  const [branchQuota, setBranchQuota] = useState<{ used: number; max: number; planName: string | null }>({ used: 0, max: 0, planName: null });
+  const [newBranchName, setNewBranchName] = useState('');
+  const [newBranchAddress, setNewBranchAddress] = useState('');
+  const [savingBranch, setSavingBranch] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [payrollRulesOpen, setPayrollRulesOpen] = useState(false);
   const [payrollRulesCompanyId, setPayrollRulesCompanyId] = useState<number | ''>('');
@@ -180,6 +187,49 @@ export function Companies({
 
   const flash = (msg: string) => {
     if (externalFlash) externalFlash(msg);
+  };
+
+  const loadBranches = async () => {
+    try {
+      const r = await fetch('/api/companies/branches', { cache: 'no-store' });
+      if (!r.ok) return;
+      const d = (await r.json()) as { branches?: typeof branches; quota?: typeof branchQuota };
+      setBranches(d.branches || []);
+      if (d.quota) setBranchQuota(d.quota);
+    } catch { /* ignore */ }
+  };
+
+  useEffect(() => {
+    if (tab === 'branches') loadBranches();
+  }, [tab]);
+
+  const addBranch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newBranchName.trim()) return;
+    setSavingBranch(true);
+    try {
+      const r = await fetch('/api/companies/branches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newBranchName.trim(), address: newBranchAddress.trim() }),
+      });
+      const d = (await r.json()) as { error?: string };
+      if (!r.ok) return flash(d.error || 'Could not add branch.');
+      setNewBranchName('');
+      setNewBranchAddress('');
+      flash('Branch added to your company.');
+      await loadBranches();
+    } finally {
+      setSavingBranch(false);
+    }
+  };
+
+  const deleteBranch = async (id: number, name: string) => {
+    const r = await fetch(`/api/companies/branches?id=${id}`, { method: 'DELETE' });
+    if (r.ok) {
+      flash(`Branch "${name}" removed.`);
+      await loadBranches();
+    }
   };
 
   // Sync / fetch live companies & employee counts from API
@@ -357,21 +407,95 @@ export function Companies({
         title="Companies"
         desc="Manage legal entities, offices and company focal persons."
       >
-        <button
-          type="button"
-          className="primary-btn"
-          onClick={() => setAddingCompany(true)}
-        >
-          <Icon name="plus" /> Add company
-        </button>
+        {isSuper && (
+          <button
+            type="button"
+            className="primary-btn"
+            onClick={() => setAddingCompany(true)}
+          >
+            <Icon name="plus" /> Add company
+          </button>
+        )}
       </PageHeader>
 
       <Tabs
-        tabs={[{ key: 'companies' as const, label: 'Companies' }, { key: 'settings' as const, label: 'System Settings' }]}
+        tabs={[
+          { key: 'companies' as const, label: 'Companies' },
+          { key: 'branches' as const, label: 'Branches' },
+          { key: 'settings' as const, label: 'System Settings' },
+        ]}
         value={tab}
         onChange={setTab}
       />
-        {tab === 'settings' ? (
+        {tab === 'branches' ? (
+          <section className="panel" style={{ padding: '22px 24px', borderRadius: 16, border: '1px solid #e2e8f0' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Company Branches</h3>
+                <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
+                  Manage branches within your own company ({branchQuota.used}{branchQuota.max > 0 ? ` / ${branchQuota.max}` : ''} used{branchQuota.max === 0 ? ' · Unlimited' : ''}). Branches are private to your company.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={addBranch} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 18 }}>
+              <input
+                type="text"
+                required
+                placeholder="Branch name (e.g. Lahore Regional Office)"
+                value={newBranchName}
+                onChange={e => setNewBranchName(e.target.value)}
+                style={{ flex: '1 1 220px', height: 38, borderRadius: 8, border: '1px solid #cbd5e1', padding: '0 12px', fontSize: 13 }}
+              />
+              <input
+                type="text"
+                placeholder="Address / City (optional)"
+                value={newBranchAddress}
+                onChange={e => setNewBranchAddress(e.target.value)}
+                style={{ flex: '1 1 220px', height: 38, borderRadius: 8, border: '1px solid #cbd5e1', padding: '0 12px', fontSize: 13 }}
+              />
+              <button type="submit" className="primary-btn" disabled={savingBranch}>
+                {savingBranch ? 'Adding…' : '+ Add Branch'}
+              </button>
+            </form>
+
+            <div className="responsive-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Branch Name</th>
+                    <th>Address</th>
+                    <th>Source</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {branches.map((b, i) => (
+                    <tr key={`${b.id}-${b.name}-${i}`}>
+                      <td><strong>{b.name}</strong></td>
+                      <td>{b.address || '—'}</td>
+                      <td>
+                        <span className="status-pill active">{b.fromEmployeesOnly ? 'From Employee Profile' : 'Configured Branch'}</span>
+                      </td>
+                      <td>
+                        {!b.fromEmployeesOnly ? (
+                          <button type="button" className="link-button" style={{ color: '#dc2626' }} onClick={() => deleteBranch(b.id, b.name)}>
+                            Remove
+                          </button>
+                        ) : (
+                          <small style={{ color: '#64748b' }}>Assigned to employees</small>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {!branches.length && (
+                    <tr><td colSpan={4} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>No branches added yet.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : tab === 'settings' ? (
         <>
           <section className="panel" style={{ padding: '22px 24px', borderRadius: 16, marginBottom: 16, border: '1px solid #e2e8f0' }}>
             <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Payroll rules</h3>

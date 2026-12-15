@@ -229,10 +229,13 @@ export async function POST(request: Request) {
     }
 
     if (auth.user.role !== 'super_admin') {
-      const limit = await checkEmployeeLimit(companyId);
+      const limit = await checkEmployeeLimit(companyId, 1);
       if (!limit.allowed) {
+        const extraHint = limit.extraEmployeePrice > 0
+          ? ` Pay +${limit.currency} ${limit.extraEmployeePrice.toFixed(2)} per extra employee or upgrade your plan.`
+          : ' Please upgrade your subscription.';
         return NextResponse.json(
-          { error: `Employee limit reached for your ${limit.planName || 'current'} plan (${limit.current}/${limit.max} active employees). Please upgrade your subscription.` },
+          { error: `Employee limit reached for your ${limit.planName || 'current'} plan (${limit.current}/${limit.max} active employees).${extraHint}` },
           { status: 403 },
         );
       }

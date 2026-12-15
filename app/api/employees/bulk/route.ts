@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import { readInactivation, recordStatusChange } from '@/app/lib/employees/inactivation';
 import { heldAssets } from '@/app/lib/inventory/queries';
+import { checkEmployeeLimit } from '@/app/lib/saas/plans';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
@@ -81,6 +82,15 @@ export async function POST(request: Request) {
       const toChange = ((await runtime.DB.prepare(
         `SELECT id FROM employees WHERE id IN (${ph}) AND lower(COALESCE(status, 'active')) <> ?`,
       ).bind(...ids, status).all<{ id: number }>()).results ?? []).map(r => Number(r.id));
+      if (action === 'activate' && auth.user.role !== 'super_admin' && auth.scope != null && toChange.length > 0) {
+        const limit = await checkEmployeeLimit(auth.scope, toChange.length);
+        if (!limit.allowed) {
+          return NextResponse.json(
+            { error: `Cannot activate ${toChange.length} employee(s): limit is ${limit.max} for ${limit.planName || 'your'} plan (${limit.current} active). Pay for extra employee slots or upgrade.` },
+            { status: 403 },
+          );
+        }
+      }
       const res = await runtime.DB.prepare(
         `UPDATE employees SET status = ? WHERE id IN (${ph}) AND lower(COALESCE(status, 'active')) <> ?`,
       ).bind(status, ...ids, status).run();

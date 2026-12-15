@@ -42,8 +42,12 @@ export type CompanyEntitlement = {
   currency: string;
   startsAt: string | null;
   endsAt: string | null;
-  maxEmployees: number; // 0 = unlimited
+  maxEmployees: number; // 0 = unlimited (plan base + paid extra_employees)
+  baseMaxEmployees: number;
+  extraEmployees: number;
+  extraEmployeePrice: number;
   maxBranches: number; // 0 = unlimited
+  maxAdmins: number; // 0 = unlimited
   allowedPages: PlanPage[];
   isBlocked: boolean;
   blockReason: string | null;

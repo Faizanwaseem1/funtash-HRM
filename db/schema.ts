@@ -1014,6 +1014,7 @@ export const companySubscriptions = mysqlTable('company_subscriptions', {
   billingPeriod: varchar('billing_period', { length: 20 }).notNull().default('monthly'), // monthly | quarterly | annual
   price: int('price').notNull().default(0),
   currency: varchar('currency', { length: 10 }).notNull().default('PKR'),
+  extraEmployees: int('extra_employees').notNull().default(0),
   startsAt: varchar('starts_at', { length: 32 }).notNull(),
   endsAt: varchar('ends_at', { length: 32 }).notNull(),
   autoRenew: boolean('auto_renew').notNull().default(true),
@@ -1045,4 +1046,16 @@ export const subscriptionPayments = mysqlTable('subscription_payments', {
 }, (t) => [
   index('idx_sub_payments_company').on(t.companyId),
   index('idx_sub_payments_sub').on(t.subscriptionId),
+]);
+
+
+export const companyBranches = mysqlTable('company_branches', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  name: varchar('name', { length: 120 }).notNull(),
+  address: varchar('address', { length: 255 }),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: epochMs('created_at').notNull(),
+}, (t) => [
+  uniqueIndex('uq_company_branch').on(t.companyId, t.name),
 ]);

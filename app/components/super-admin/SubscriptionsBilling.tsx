@@ -23,6 +23,9 @@ type SubRow = {
   autoRenew: boolean;
   notes: string;
   maxEmployees: number;
+  baseMaxEmployees: number;
+  extraEmployees: number;
+  extraEmployeePrice: number;
   maxBranches: number;
   activeEmployees: number;
   admins: { id: number; email: string; displayName: string | null; isActive: boolean }[];
@@ -151,6 +154,16 @@ export function SubscriptionsBilling({
   const [sharedCreds, setSharedCreds] = useState<ShareCredentials | null>(null);
   const [expiringCount, setExpiringCount] = useState(0);
   const [sendingReminders, setSendingReminders] = useState(false);
+  const [extraModal, setExtraModal] = useState<{
+    subscriptionId: number;
+    companyName: string;
+    unitRate: number;
+    currency: string;
+    currentMax: number;
+    addSlots: number;
+    paymentMethod: string;
+    referenceNo: string;
+  } | null>(null);
 
   const [saving, setSaving] = useState(false);
 
@@ -228,6 +241,33 @@ export function SubscriptionsBilling({
     if (!r.ok) return flash(d.error || 'Could not renew subscription.');
     flash(`${row.companyName} renewed until ${d.endsAt}.`);
     await loadAll();
+  };
+
+  const submitExtraSlots = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!extraModal) return;
+    setSaving(true);
+    try {
+      const r = await fetch('/api/super-admin/subscriptions', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: extraModal.subscriptionId,
+          action: 'add_extra_employees',
+          addSlots: extraModal.addSlots,
+          paymentMethod: extraModal.paymentMethod,
+          referenceNo: extraModal.referenceNo,
+          recordPayment: true,
+        }),
+      });
+      const d = (await r.json()) as { error?: string };
+      if (!r.ok) return flash(d.error || 'Could not add extra employee slots.');
+      flash(`Added +${extraModal.addSlots} employee slots to ${extraModal.companyName}.`);
+      setExtraModal(null);
+      await loadAll();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const quickStatus = async (row: SubRow, nextStatus: string) => {
@@ -452,7 +492,8 @@ export function SubscriptionsBilling({
                     <td>
                       <strong>{s.planName || 'No Plan'}</strong>
                       <small>
-                        {s.activeEmployees}{s.maxEmployees > 0 ? ` / ${s.maxEmployees}` : ''} emp · {s.maxBranches > 0 ? `${s.maxBranches} branches` : 'Unlimited branches'}
+                        {s.activeEmployees}{s.maxEmployees > 0 ? ` / ${s.maxEmployees}` : ''} emp
+                        {s.extraEmployees > 0 ? ` (+${s.extraEmployees} paid)` : ''} · {s.maxBranches > 0 ? `${s.maxBranches} branches` : 'Unlimited branches'}
                       </small>
                     </td>
                     <td>
@@ -468,6 +509,25 @@ export function SubscriptionsBilling({
                     <td>
                       <div className="row-menu" style={{ flexWrap: 'wrap' }}>
                         <button type="button" onClick={() => openAssign(s)}>Change Plan</button>
+                        {s.subscriptionId && s.maxEmployees > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExtraModal({
+                                subscriptionId: s.subscriptionId!,
+                                companyName: s.companyName,
+                                unitRate: s.extraEmployeePrice || 0,
+                                currency: s.currency || 'USD',
+                                currentMax: s.maxEmployees,
+                                addSlots: 5,
+                                paymentMethod: 'bank_transfer',
+                                referenceNo: '',
+                              })
+                            }
+                          >
+                            + Extra Employees
+                          </button>
+                        )}
                         {s.subscriptionId && (
                           <button type="button" onClick={() => quickRenew(s)}>Renew</button>
                         )}
@@ -1012,6 +1072,51 @@ export function SubscriptionsBilling({
             <div className="modal-footer">
               <button type="button" className="secondary-btn" onClick={() => setSharedCreds(null)}>Done</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {extraModal && (
+        <div className="modal-backdrop" onClick={() => setExtraModal(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 480 }}>
+            <div className="modal-header">
+              <div>
+                <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: '#2563eb', textTransform: 'uppercase' }}>Extra Employee Slots</p>
+                <h2>{extraModal.companyName}</h2>
+              </div>
+              <button type="button" className="modal-close-btn" onClick={() => setExtraModal(null)}>✕</button>
+            </div>
+            <form onSubmit={submitExtraSlots}>
+              <div className="modal-body">
+                <div className="form-grid">
+                  <div className="field wide" style={{ background: '#f8fafc', padding: 12, borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12.5 }}>
+                    Current limit: <strong>{extraModal.currentMax}</strong> employees · Rate: <strong>+{extraModal.currency} {extraModal.unitRate.toFixed(2)}</strong> per extra employee
+                  </div>
+                  <label className="field">
+                    <span>Extra Employees to Add *</span>
+                    <input type="number" min={1} required value={extraModal.addSlots} onChange={e => setExtraModal({ ...extraModal, addSlots: Math.max(1, Number(e.target.value)) })} />
+                  </label>
+                  <label className="field">
+                    <span>Extra Cost ({extraModal.currency})</span>
+                    <input type="text" readOnly value={(extraModal.addSlots * extraModal.unitRate).toFixed(2)} style={{ background: '#f1f5f9' }} />
+                  </label>
+                  <label className="field">
+                    <span>Payment Method</span>
+                    <select value={extraModal.paymentMethod} onChange={e => setExtraModal({ ...extraModal, paymentMethod: e.target.value })}>
+                      {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>)}
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>Payment Reference</span>
+                    <input type="text" value={extraModal.referenceNo} onChange={e => setExtraModal({ ...extraModal, referenceNo: e.target.value })} placeholder="e.g. TXN-201" />
+                  </label>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="secondary-btn" onClick={() => setExtraModal(null)}>Cancel</button>
+                <button type="submit" className="primary-btn" disabled={saving}>{saving ? 'Saving…' : 'Record Payment & Add Slots'}</button>
+              </div>
+            </form>
           </div>
         </div>
       )}
