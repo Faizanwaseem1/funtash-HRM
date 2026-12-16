@@ -3,6 +3,7 @@ import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import { MONTH_RE } from '@/app/lib/payroll/engine';
+import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
@@ -32,6 +33,13 @@ export async function GET(request: Request) {
 
   const companyId = auth.scope ?? Number(q.get('companyId'));
   if (!Number.isFinite(companyId) || companyId <= 0) return NextResponse.json({ error: 'Choose a company.' }, { status: 400 });
+
+  if (auth.user.role !== 'super_admin') {
+    const ent = await loadCompanyEntitlement(companyId);
+    if (ent?.planCode === 'starter') {
+      return NextResponse.json({ error: 'Salary reports require Business or Enterprise plan.' }, { status: 403 });
+    }
+  }
 
   try {
     const company = await runtime.DB.prepare('SELECT id, name FROM companies WHERE id = ?').bind(companyId).first<{ id: number; name: string }>();

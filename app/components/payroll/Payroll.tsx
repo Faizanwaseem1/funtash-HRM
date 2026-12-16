@@ -28,11 +28,13 @@ export function Payroll({
   flash,
   selectedCompany,
   deviceId = '',
+  isBasicPayroll = false,
 }: {
   flash: (s: string) => void;
   selectedCompany?: string;
   /** Top-bar device filter ('' = all devices). Only narrows the register shown; Process / Reopen ignore it. */
   deviceId?: string;
+  isBasicPayroll?: boolean;
 }) {
   const [payroll, setPayroll] = useState<PayrollItem[]>([]);
   const [pageTab, setPageTab] = useState<'register' | 'report'>('register');
@@ -450,7 +452,7 @@ export function Payroll({
   );
   const totalBonuses = filteredPayroll.reduce((sum, item) => sum + (item.bonus || 0) + (item.compensation || 0) + (item.supportAmount || 0), 0);
   const totalNet = filteredPayroll.reduce((sum, item) => sum + item.netSalary, 0);
-  const pageTabs = (
+  const pageTabs = isBasicPayroll ? null : (
     <div style={{ marginBottom: 14 }}>
       <Tabs
         tabs={[{ key: 'register' as const, label: 'Monthly payroll' }, { key: 'report' as const, label: 'Salary report' }]}
@@ -460,7 +462,7 @@ export function Payroll({
     </div>
   );
 
-  if (pageTab === 'report') {
+  if (!isBasicPayroll && pageTab === 'report') {
     return (
       <>
         <PageHeader eyebrow="COMPENSATION & BENEFITS" title="Payroll" desc="Salary given by month, quarter or year — company totals and per employee." />
@@ -485,7 +487,7 @@ export function Payroll({
           onBack={() => setDetailEmployeeId(null)}
           onRefresh={() => fetchPayroll(month, graceMinutes)}
           onOpenSalaryModal={() => openSalaryModal(detailItem)}
-          onOpenLoans={() => setLoanEmp(detailItem)}
+          onOpenLoans={isBasicPayroll ? undefined : () => setLoanEmp(detailItem)}
           onOpenCompensation={() => openCompensation(detailItem)}
           onOpenBreakdown={() => setBreakdownEmp(detailItem)}
           onOpenWaiveModal={() => {
@@ -504,9 +506,11 @@ export function Payroll({
         title="Payroll"
         desc="Monthly compensation register, attendance deductions, and performance incentives."
       >
-        <button type="button" className="secondary-btn" onClick={handleExport} disabled={loading || !payroll.length}>
-          <Icon name="download" />Export (CSV)
-        </button>
+        {!isBasicPayroll && (
+          <button type="button" className="secondary-btn" onClick={handleExport} disabled={loading || !payroll.length}>
+            <Icon name="download" />Export (CSV)
+          </button>
+        )}
         <button
           type="button"
           className="secondary-btn"
@@ -550,7 +554,7 @@ export function Payroll({
           icon={<Icon name="alert" size={18} />}
           title="Total Deductions"
           value={`₨ ${totalDeductions.toLocaleString()}`}
-          trend="Attendance, PF, tax & loans"
+          trend={isBasicPayroll ? 'Basic payroll deductions' : 'Attendance, PF, tax & loans'}
           tone="amber"
         />
         <Metric
@@ -776,7 +780,7 @@ export function Payroll({
                 <th>Bonus</th>
                 <th>Deductions</th>
                 <th>Net Payable</th>
-                <th style={{ width: 58, textAlign: 'center' }}>View</th>
+                <th style={{ width: isBasicPayroll ? 96 : 58, textAlign: 'center' }}>{isBasicPayroll ? 'Payslip' : 'View'}</th>
               </tr>
             </thead>
             <tbody>
@@ -797,8 +801,9 @@ export function Payroll({
                   const badge = getCompanyBadge(p.company);
                   const totalEmployeeDeductions = p.attendanceDeduction + p.providentFund + (p.configuredDeductions || 0) + (p.taxDeduction || 0) + (p.loanDeduction || 0);
                   return (
-                    <tr key={p.employeeId} className="clickable-row" title="Click to view salary details"
+                    <tr key={p.employeeId} className={isBasicPayroll ? undefined : 'clickable-row'} title={isBasicPayroll ? undefined : 'Click to view salary details'}
                       onClick={ev => {
+                        if (isBasicPayroll) return;
                         // Clicks on the row's own buttons and fields do their own thing.
                         if ((ev.target as HTMLElement).closest('button, a, input, select, label, .ui-menu')) return;
                         setDetailEmployeeId(p.employeeId);
@@ -845,7 +850,7 @@ export function Payroll({
                               </span>
                             ) : null}
                           </div>
-                          {p.changedSinceProcessed && (
+                          {!isBasicPayroll && p.changedSinceProcessed && (
                             <small style={{ display: 'block', fontSize: 10, color: '#b45309', marginTop: 2 }}>
                               Attendance changed after processing (would now be ₨ {(p.liveNetSalary ?? 0).toLocaleString()})
                             </small>
@@ -979,6 +984,7 @@ export function Payroll({
                         >
                           - ₨ {totalEmployeeDeductions.toLocaleString()}
                         </span>
+                        {!isBasicPayroll && (
                         <div style={{ display: 'flex', gap: '4px', alignItems: 'center', marginTop: '3px' }}>
                           <small style={{ fontSize: '10px', color: '#991b1b' }}>
                             {[
@@ -1021,6 +1027,7 @@ export function Payroll({
                             Waive off
                           </button>}
                         </div>
+                        )}
                       </div>
                     ) : p.isWaived ? (
                       <div>
@@ -1074,21 +1081,41 @@ export function Payroll({
                   </td>
 
                   <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                    <button
-                      type="button"
-                      className="secondary-btn btn-sm"
-                      onClick={() => setDetailEmployeeId(p.employeeId)}
-                      title="View salary details"
-                      aria-label={`View salary details for ${p.employeeName}`}
-                      style={{
-                        padding: '6px 9px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Icon name="eye" size={15} />
-                    </button>
+                    {isBasicPayroll ? (
+                      <button
+                        type="button"
+                        className="secondary-btn btn-sm"
+                        disabled={p.salaryMissing}
+                        onClick={() => setSelectedSlip(p)}
+                        title={p.salaryMissing ? 'Set salary first to view payslip' : 'View payslip'}
+                        aria-label={`View payslip for ${p.employeeName}`}
+                        style={{
+                          padding: '5px 10px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <Icon name="file" size={14} /> Payslip
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="secondary-btn btn-sm"
+                        onClick={() => setDetailEmployeeId(p.employeeId)}
+                        title="View salary details"
+                        aria-label={`View salary details for ${p.employeeName}`}
+                        style={{
+                          padding: '6px 9px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Icon name="eye" size={15} />
+                      </button>
+                    )}
                   </td>
                 </tr>
               );

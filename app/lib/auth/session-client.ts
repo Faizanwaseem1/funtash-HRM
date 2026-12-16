@@ -25,6 +25,7 @@ export type UserSession = {
     status?: string;
     endsAt?: string | null;
     maxEmployees?: number;
+    allowedPages?: string[];
     isBlocked?: boolean;
     blockReason?: string | null;
   } | null;

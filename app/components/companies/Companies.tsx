@@ -154,6 +154,8 @@ export function Companies({
   openModal,
   flash: externalFlash,
   isSuper = false,
+  hasReports = true,
+  isStarter = false,
 }: {
   companies?: CompanyItem[];
   setCompanies?: (c: CompanyItem[]) => void;
@@ -161,6 +163,8 @@ export function Companies({
   openModal: (m: Modal) => void;
   flash?: (s: string) => void;
   isSuper?: boolean;
+  hasReports?: boolean;
+  isStarter?: boolean;
 }) {
   const [internalCompanies, setInternalCompanies] = useState<CompanyItem[]>(
     externalCompanies || []
@@ -508,6 +512,7 @@ export function Companies({
           </section>
         ) : tab === 'settings' ? (
         <>
+          {!isStarter && (
           <section className="panel" style={{ padding: '22px 24px', borderRadius: 16, marginBottom: 16, border: '1px solid #e2e8f0' }}>
             <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Payroll rules</h3>
             <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
@@ -535,7 +540,9 @@ export function Companies({
               </button>
             </div>
           </section>
+          )}
           <SystemSettings flash={flash} onChanged={() => setReloadKey(k => k + 1)} />
+          {hasReports && (
           <section className="panel" style={{ marginTop: 16, padding: '22px 24px', borderRadius: 16, border: '1px solid #e2e8f0' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4, color: '#382665' }}>
                 <Icon name="mail" size={18} />
@@ -548,6 +555,7 @@ export function Companies({
                 <EodReports flash={flash} />
               </div>
             </section>
+          )}
         </>
       ) : (
       <>

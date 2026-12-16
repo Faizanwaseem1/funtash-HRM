@@ -148,8 +148,9 @@ function hm(minutes: number) {
 export function calculate(input: {
   basic: number; providentFund: number; accommodation: number; bonus: number; compensation: number;
   deductionOverride: number | null; calendarDays: number; days: DailyRecord[]; policy?: PayrollPolicy; options?: SalaryOption[];
+  basicPayrollOnly?: boolean;
 }) {
-  const { basic, providentFund, accommodation, bonus, compensation, deductionOverride, calendarDays, days } = input;
+  const { basic, providentFund, accommodation, bonus, compensation, deductionOverride, calendarDays, days, basicPayrollOnly = false } = input;
   const policy = input.policy ?? DEFAULT_PAYROLL_POLICY;
   const divisorDays = policy.divisorMode === 'calendar' ? calendarDays : policy.fixedDivisorDays;
   const dailyRate = divisorDays > 0 ? basic / divisorDays : 0;
@@ -163,43 +164,47 @@ export function calculate(input: {
   let unpaidLeaveDays = 0;
   let notJoinedDays = 0;
   let overtimeMinutes = 0;
-  for (const d of days) {
-    if (d.deduction === 'late') {
-      lateDays++;
-      lateMinutes += d.lateMinutes;
-      deductedDays.push({ date: d.date, dayName: d.dayName, kind: 'late', label: `Late ${d.lateMinutes} min`, amount: d.lateMinutes * minuteRate });
-    } else if (d.deduction === 'half_day') {
-      halfDays++;
-      deductedDays.push({ date: d.date, dayName: d.dayName, kind: 'half_day', label: 'Half day', amount: dailyRate / 2 });
-    } else if (d.deduction === 'absent') {
-      absentDays++;
-      deductedDays.push({
-        date: d.date, dayName: d.dayName, kind: 'absent',
-        label: d.status === 'Incomplete' ? `Incomplete (${d.remarks.split(' · ')[0] || 'missing punch'})` : 'Absent',
-        amount: dailyRate,
-      });
-    } else if (d.deduction === 'unpaid_leave') {
-      const fraction = Math.max(0, Math.min(1, Number(d.unpaidLeaveFraction) || 0));
-      unpaidLeaveDays += fraction;
-      deductedDays.push({ date: d.date, dayName: d.dayName, kind: 'unpaid_leave', label: `Unpaid leave${fraction < 1 ? ` (${fraction} day)` : ''}`, amount: dailyRate * fraction });
-    } else if (d.deduction === 'not_joined') {
-      notJoinedDays++;
-      deductedDays.push({ date: d.date, dayName: d.dayName, kind: 'not_joined', label: 'Before joining date', amount: dailyRate });
+  let upcomingDays = 0;
+
+  if (!basicPayrollOnly) {
+    for (const d of days) {
+      if (d.deduction === 'late') {
+        lateDays++;
+        lateMinutes += d.lateMinutes;
+        deductedDays.push({ date: d.date, dayName: d.dayName, kind: 'late', label: `Late ${d.lateMinutes} min`, amount: d.lateMinutes * minuteRate });
+      } else if (d.deduction === 'half_day') {
+        halfDays++;
+        deductedDays.push({ date: d.date, dayName: d.dayName, kind: 'half_day', label: 'Half day', amount: dailyRate / 2 });
+      } else if (d.deduction === 'absent') {
+        absentDays++;
+        deductedDays.push({
+          date: d.date, dayName: d.dayName, kind: 'absent',
+          label: d.status === 'Incomplete' ? `Incomplete (${d.remarks.split(' · ')[0] || 'missing punch'})` : 'Absent',
+          amount: dailyRate,
+        });
+      } else if (d.deduction === 'unpaid_leave') {
+        const fraction = Math.max(0, Math.min(1, Number(d.unpaidLeaveFraction) || 0));
+        unpaidLeaveDays += fraction;
+        deductedDays.push({ date: d.date, dayName: d.dayName, kind: 'unpaid_leave', label: `Unpaid leave${fraction < 1 ? ` (${fraction} day)` : ''}`, amount: dailyRate * fraction });
+      } else if (d.deduction === 'not_joined') {
+        notJoinedDays++;
+        deductedDays.push({ date: d.date, dayName: d.dayName, kind: 'not_joined', label: 'Before joining date', amount: dailyRate });
+      }
+      overtimeMinutes += Math.max(0, Number(d.overtimeMinutes) || 0);
     }
-    overtimeMinutes += Math.max(0, Number(d.overtimeMinutes) || 0);
+    // Days after today are not paid yet: salary runs only up to today (pro-rata on calendar days).
+    const upcoming = days.filter(d => d.status === 'Upcoming').map(d => d.date).sort();
+    upcomingDays = upcoming.length;
+    if (upcomingDays) {
+      const fmt = (iso: string) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' });
+      deductedDays.push({
+        date: upcoming[0], dayName: '', kind: 'upcoming',
+        label: `Not yet worked: ${fmt(upcoming[0])}${upcomingDays > 1 ? ' – ' + fmt(upcoming[upcomingDays - 1]) : ''} (${upcomingDays} day${upcomingDays > 1 ? 's' : ''})`,
+        amount: calendarDays > 0 ? basic * upcomingDays / calendarDays : 0,
+      });
+    }
+    for (const d of deductedDays) d.amount = roundPayroll(d.amount, policy);
   }
-  // Days after today are not paid yet: salary runs only up to today (pro-rata on calendar days).
-  const upcoming = days.filter(d => d.status === 'Upcoming').map(d => d.date).sort();
-  const upcomingDays = upcoming.length;
-  if (upcomingDays) {
-    const fmt = (iso: string) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' });
-    deductedDays.push({
-      date: upcoming[0], dayName: '', kind: 'upcoming',
-      label: `Not yet worked: ${fmt(upcoming[0])}${upcomingDays > 1 ? ' – ' + fmt(upcoming[upcomingDays - 1]) : ''} (${upcomingDays} day${upcomingDays > 1 ? 's' : ''})`,
-      amount: calendarDays > 0 ? basic * upcomingDays / calendarDays : 0,
-    });
-  }
-  for (const d of deductedDays) d.amount = roundPayroll(d.amount, policy);
 
   const total = (kind: string) => roundPayroll(deductedDays.filter(d => d.kind === kind).reduce((sum, d) => sum + d.amount, 0), policy);
   const lateDeduction = total('late');
@@ -210,7 +215,9 @@ export function calculate(input: {
   const upcomingDeduction = total('upcoming');
   const calculatedDeduction = roundPayroll(lateDeduction + halfDayDeduction + absentDeduction + unpaidLeaveDeduction + notJoinedDeduction + upcomingDeduction, policy);
   // A waive/adjust replaces only the attendance part; future (not yet worked) days are always unpaid.
-  const attendanceDeduction = deductionOverride == null ? calculatedDeduction : roundPayroll(deductionOverride + upcomingDeduction, policy);
+  const attendanceDeduction = basicPayrollOnly
+    ? 0
+    : deductionOverride == null ? calculatedDeduction : roundPayroll(deductionOverride + upcomingDeduction, policy);
 
   const options = (input.options ?? []).filter(o => o.isActive);
   const amountFor = (option: SalaryOption, base: number) => option.amountType === 'percent' ? base * option.value / 100 : option.value;
@@ -267,7 +274,7 @@ export async function buildPayroll(
   const IDS = `(${idList.map(() => '?').join(',')})`;
 
   const companyIds = Array.from(new Set(employees.map(e => Number(e.company_id))));
-  const [records, bases, daily, policies, optionRows] = await Promise.all([
+  const [records, bases, daily, policies, optionRows, subRows] = await Promise.all([
     db.prepare(`SELECT * FROM salary_records WHERE payroll_month = ? AND employee_id IN ${IDS}`).bind(month, ...idList).all<SalaryRecord>(),
     db.prepare(
       `SELECT es.employee_id, es.basic_salary, es.provident_fund, es.accommodation FROM employee_salary es
@@ -282,7 +289,18 @@ export async function buildPayroll(
               amount_type AS amountType, value, is_taxable AS isTaxable, is_active AS isActive
          FROM salary_options WHERE company_id IN (${companyIds.map(() => '?').join(',')}) AND is_active = 1`,
     ).bind(...companyIds).all<Record<string, unknown>>(),
+    db.prepare(
+      `SELECT cs.company_id AS companyId, sp.code AS planCode
+         FROM company_subscriptions cs
+         JOIN subscription_plans sp ON sp.id = cs.plan_id
+        WHERE cs.company_id IN (${companyIds.map(() => '?').join(',')})`,
+    ).bind(...companyIds).all<{ companyId: number; planCode: string }>(),
   ]);
+  const starterCompanies = new Set(
+    (subRows.results ?? [])
+      .filter(r => String(r.planCode || '').toLowerCase() === 'starter')
+      .map(r => Number(r.companyId)),
+  );
 
   const recByEmp = new Map(records.results.map(r => [Number(r.employee_id), r]));
   const baseByEmp = new Map(bases.results.map(b => [Number(b.employee_id), b]));
@@ -321,6 +339,7 @@ export async function buildPayroll(
       basic: liveBasic, providentFund: livePf, accommodation: liveAccommodation, bonus, compensation,
       deductionOverride, calendarDays, days, policy,
       options: (optionsByCompany.get(companyId) ?? []).filter(o => o.designationId == null || o.designationId === e.designation_id),
+      basicPayrollOnly: starterCompanies.has(companyId),
     });
     const salaryMissing = !base && basicOverride == null;
     const counted = days.filter(d => d.date <= today);

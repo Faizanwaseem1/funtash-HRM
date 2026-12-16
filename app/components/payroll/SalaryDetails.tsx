@@ -48,7 +48,7 @@ export function SalaryDetails({
   onBack: () => void;
   onRefresh: () => Promise<void>;
   onOpenSalaryModal: () => void;
-  onOpenLoans: () => void;
+  onOpenLoans?: () => void;
   onOpenCompensation: () => void;
   onOpenBreakdown: () => void;
   onOpenWaiveModal: () => void;
@@ -450,9 +450,11 @@ export function SalaryDetails({
           <button type="button" className="secondary-btn" disabled={isProcessed} onClick={onOpenSalaryModal}>
             <Icon name="edit" /> Edit Salary
           </button>
-          <button type="button" className="secondary-btn" onClick={onOpenLoans}>
-            <Icon name="card" /> Loans &amp; Support
-          </button>
+          {onOpenLoans && (
+            <button type="button" className="secondary-btn" onClick={onOpenLoans}>
+              <Icon name="card" /> Loans &amp; Support
+            </button>
+          )}
           <button type="button" className="secondary-btn" disabled={item.salaryMissing} onClick={onOpenPayslip}>
             <Icon name="eye" /> Payslip View
           </button>

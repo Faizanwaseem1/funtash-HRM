@@ -3,10 +3,17 @@ import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import { LOAN_REASONS, SUPPORT_REASONS } from '@/app/lib/payroll/loans';
+import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const isAdmin = (role: string) => role === 'super_admin' || role === 'company_admin';
+
+async function isStarterBlocked(role: string, companyId: number | null) {
+  if (role === 'super_admin' || !companyId) return false;
+  const ent = await loadCompanyEntitlement(companyId);
+  return ent?.planCode === 'starter';
+}
 
 async function canManage(employeeId: number, scope: number | null) {
   const row = await runtime.DB.prepare('SELECT company_id FROM employees WHERE id = ?').bind(employeeId).first<{ company_id: number }>();
@@ -74,6 +81,9 @@ async function listLoans(employeeId: number) {
 export async function GET(request: Request) {
   const auth = await requireAuthD1(request);
   if (!auth.ok) return auth.response;
+  if (await isStarterBlocked(auth.user.role, auth.scope ?? auth.user.companyId ?? null)) {
+    return NextResponse.json({ error: 'Loans & Support require Business or Enterprise plan.' }, { status: 403 });
+  }
   if (!isAdmin(auth.user.role)) {
     const own = auth.employeeScope ?? auth.user.employeeId;
     if (!own) return NextResponse.json({ error: 'Not allowed.' }, { status: 403 });
@@ -90,6 +100,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requireAuthD1(request);
   if (!auth.ok) return auth.response;
+  if (await isStarterBlocked(auth.user.role, auth.scope ?? auth.user.companyId ?? null)) {
+    return NextResponse.json({ error: 'Loans & Support require Business or Enterprise plan.' }, { status: 403 });
+  }
   if (!isAdmin(auth.user.role)) return NextResponse.json({ error: 'Only HR admins can add loans.' }, { status: 403 });
 
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
@@ -134,6 +147,9 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const auth = await requireAuthD1(request);
   if (!auth.ok) return auth.response;
+  if (await isStarterBlocked(auth.user.role, auth.scope ?? auth.user.companyId ?? null)) {
+    return NextResponse.json({ error: 'Loans & Support require Business or Enterprise plan.' }, { status: 403 });
+  }
   if (!isAdmin(auth.user.role)) return NextResponse.json({ error: 'Only HR admins can change loans.' }, { status: 403 });
 
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
@@ -181,6 +197,9 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const auth = await requireAuthD1(request);
   if (!auth.ok) return auth.response;
+  if (await isStarterBlocked(auth.user.role, auth.scope ?? auth.user.companyId ?? null)) {
+    return NextResponse.json({ error: 'Loans & Support require Business or Enterprise plan.' }, { status: 403 });
+  }
   if (!isAdmin(auth.user.role)) return NextResponse.json({ error: 'Only HR admins can delete loans.' }, { status: 403 });
 
   const id = Number(new URL(request.url).searchParams.get('id'));

@@ -4,8 +4,15 @@ import { NextResponse } from 'next/server';
 import { saveFile } from '@/app/lib/fileStorage';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import { docKindInfo } from '@/app/lib/employees/document-kinds';
+import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
+
+async function isStarterBlocked(role: string, companyId: number | null) {
+  if (role === 'super_admin' || !companyId) return false;
+  const ent = await loadCompanyEntitlement(companyId);
+  return ent?.planCode === 'starter';
+}
 
 type Row = { id: number; kind: string; file_key: string; file_name: string; visible_to_employee: number; uploaded_at: number | null };
 
@@ -38,6 +45,9 @@ async function docOwner(docId: number) {
 export async function GET(request: Request) {
   const auth = await requireAuthD1(request);
   if (!auth.ok) return auth.response;
+  if (await isStarterBlocked(auth.user.role, auth.scope ?? auth.user.companyId ?? null)) {
+    return NextResponse.json({ error: 'Employee documents require Business or Enterprise plan.' }, { status: 403 });
+  }
 
   if (!isAdmin(auth.user.role)) {
     if (auth.employeeScope === null) return NextResponse.json({ error: 'Not allowed.' }, { status: 403 });
@@ -54,6 +64,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requireAuthD1(request);
   if (!auth.ok) return auth.response;
+  if (await isStarterBlocked(auth.user.role, auth.scope ?? auth.user.companyId ?? null)) {
+    return NextResponse.json({ error: 'Employee documents require Business or Enterprise plan.' }, { status: 403 });
+  }
   if (!isAdmin(auth.user.role)) return NextResponse.json({ error: 'Only HR admins can upload documents.' }, { status: 403 });
 
   try {

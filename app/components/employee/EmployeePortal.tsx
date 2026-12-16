@@ -40,6 +40,33 @@ export function EmployeePortal({
   const [active, setActive] = useState('Overview');
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const planCode = session.subscription?.planCode?.toLowerCase() ?? null;
+  const allowedPages = session.subscription?.allowedPages ?? null;
+  const hasPage = (page: string) => !allowedPages || allowedPages.includes(page);
+  const isStarter = planCode === 'starter';
+  const hasAttendance = hasPage('Attendance');
+  const hasLeaves = hasPage('Leave');
+  const hasPayroll = hasPage('Payroll');
+  const hasPerformance = hasPage('Performance');
+  const hasDocuments = !isStarter;
+  const hasLoans = !isStarter;
+  const hasAssets = hasPage('Inventory');
+  const hasAnnouncements = hasPage('Announcements');
+
+  const visibleNav = useMemo(() => {
+    return employeeNav.filter(item => {
+      if (item.key === 'Attendance') return hasAttendance;
+      if (item.key === 'Leaves') return hasLeaves;
+      if (item.key === 'Payroll') return hasPayroll;
+      if (item.key === 'Performance') return hasPerformance;
+      if (item.key === 'Documents') return hasDocuments;
+      if (item.key === 'Loans') return hasLoans;
+      if (item.key === 'Assets') return hasAssets;
+      if (item.key === 'Notices') return hasAnnouncements;
+      return true;
+    });
+  }, [hasAttendance, hasLeaves, hasPayroll, hasPerformance, hasDocuments, hasLoans, hasAssets, hasAnnouncements]);
+
   // Check URL params for direct meeting / My Assets links on client mount
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -48,9 +75,9 @@ export function EmployeePortal({
         setActive('Meetings');
       }
       const tab = String(params.get('tab') || '');
-      if (tab.toLowerCase() === 'assets') setActive('Assets');
+      if (tab.toLowerCase() === 'assets' && hasAssets) setActive('Assets');
     }
-  }, []);
+  }, [hasAssets]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
@@ -114,12 +141,12 @@ export function EmployeePortal({
   // Own documents that HR has made visible.
   const [myDocs, setMyDocs] = useState<EmployeeDoc[] | null>(null);
   useEffect(() => {
-    if (active !== 'Documents') return;
+    if (active !== 'Documents' || !hasDocuments) return;
     fetch('/api/employees/files', { cache: 'no-store' })
       .then(r => (r.ok ? (r.json() as Promise<{ documents?: EmployeeDoc[] }>) : { documents: [] }))
       .then(d => setMyDocs(d.documents || []))
       .catch(() => setMyDocs([]));
-  }, [active]);
+  }, [active, hasDocuments]);
     // ⭐ Real payslips from the DB
   const [realPayslips, setRealPayslips] = useState<PersonalPayslip[]>([]);
   const [loadingPayslips, setLoadingPayslips] = useState(false);
@@ -290,8 +317,8 @@ export function EmployeePortal({
     loadLeaves();
     loadLeaveTypes();
     loadBalances();
-    loadAnnouncements();
-  }, [session.code, session.id, session.name]);
+    if (hasAnnouncements) loadAnnouncements();
+  }, [session.code, session.id, session.name, hasAnnouncements]);
 
   const [clearedNotifications, setClearedNotifications] = useState<Set<string | number>>(new Set());
   type PortalNotif = {
@@ -360,20 +387,22 @@ export function EmployeePortal({
       }
     });
 
-    announcements.slice(0, 3).forEach((a: any) => {
-      const id = `emp-ann-${a.id || a.dbId}`;
-      if (!clearedNotifications.has(id)) {
-        list.push({
-          id,
-          icon: '◫',
-          color: 'blue',
-          title: a.title,
-          desc: a.body ? a.body.slice(0, 65) + '...' : 'Company Notice',
-          meta: a.publishedAt || 'Recent',
-          onClick: () => setActive('Notices'),
-        });
-      }
-    });
+    if (hasAnnouncements) {
+      announcements.slice(0, 3).forEach((a: any) => {
+        const id = `emp-ann-${a.id || a.dbId}`;
+        if (!clearedNotifications.has(id)) {
+          list.push({
+            id,
+            icon: '◫',
+            color: 'blue',
+            title: a.title,
+            desc: a.body ? a.body.slice(0, 65) + '...' : 'Company Notice',
+            meta: a.publishedAt || 'Recent',
+            onClick: () => setActive('Notices'),
+          });
+        }
+      });
+    }
 
     dbNotifications.forEach(n => {
       const inventory = n.kind === 'inventory_allocated' || n.kind === 'inventory_returned';
@@ -386,13 +415,13 @@ export function EmployeePortal({
         meta: new Date(n.scheduledFor).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
         onClick: () => {
           void markNotificationsRead([n.id]);
-          if (inventory || (n.actionPath && /assets/i.test(n.actionPath))) setActive('Assets');
+          if (hasAssets && (inventory || (n.actionPath && /assets/i.test(n.actionPath)))) setActive('Assets');
         },
       });
     });
 
     return list;
-  }, [leaves, announcements, clearedNotifications, dbNotifications]);
+  }, [leaves, announcements, clearedNotifications, dbNotifications, hasAnnouncements, hasAssets]);
   // ⭐ Real payslips fetched from the payroll API
   const payslipsList: PersonalPayslip[] = realPayslips;
 
@@ -979,7 +1008,7 @@ export function EmployeePortal({
           }}
         >
           <p className="nav-label">Workspace</p>
-          {employeeNav.map(item => (
+          {visibleNav.map(item => (
             <button
               key={item.key}
               type="button"
@@ -1887,7 +1916,7 @@ export function EmployeePortal({
           )}
 
           {/* TAB: MY DOCUMENTS (only documents HR has made visible) */}
-          {active === 'Documents' && (
+          {active === 'Documents' && hasDocuments && (
             <>
               <div style={{ marginBottom: '20px' }}>
                 <h1 style={{ fontSize: '21px', fontWeight: 600, color: '#0f172a', margin: 0 }}>My Documents</h1>
@@ -1928,12 +1957,12 @@ export function EmployeePortal({
           )}
 
           {/* TAB: PERFORMANCE */}
-          {active === 'Performance' && (
+          {active === 'Performance' && hasPerformance && (
             <EmployeePerformanceView flash={flash} />
           )}
 
           {/* TAB: MY LOANS (read-only) */}
-          {active === 'Loans' && (
+          {active === 'Loans' && hasLoans && (
             <>
               <div style={{ marginBottom: '20px' }}>
                 <h1 style={{ fontSize: '21px', fontWeight: 600, color: '#0f172a', margin: 0 }}>My Loans</h1>
@@ -1946,7 +1975,7 @@ export function EmployeePortal({
           )}
 
           {/* TAB: MY ASSETS (read-only) */}
-          {active === 'Assets' && (
+          {active === 'Assets' && hasAssets && (
             <>
               <div style={{ marginBottom: '20px' }}>
                 <h1 style={{ fontSize: '21px', fontWeight: 600, color: '#0f172a', margin: 0 }}>My Assets</h1>
@@ -1964,7 +1993,7 @@ export function EmployeePortal({
           )}
 
           {/* TAB 5: ANNOUNCEMENTS */}
-          {active === 'Notices' && (
+          {active === 'Notices' && hasAnnouncements && (
             <>
               <div style={{ marginBottom: '20px' }}>
                 <h1 style={{ fontSize: '21px', fontWeight: 600, color: '#0f172a', margin: 0 }}>

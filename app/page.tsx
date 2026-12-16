@@ -850,7 +850,14 @@ export default function Home() {
           )}
           {active === 'Attendance' && <Attendance flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} />}
           {active === 'Biometric Devices' && <BiometricDevices flash={flash} deviceId={deviceId} />}
-          {active === 'Payroll' && <Payroll flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} />}
+          {active === 'Payroll' && (
+            <Payroll
+              flash={flash}
+              selectedCompany={selectedCompany}
+              deviceId={deviceId}
+              isBasicPayroll={!isSuper && session?.subscription?.planCode === 'starter'}
+            />
+          )}
           {active === 'Leave' && <Leave flash={flash} selectedCompany={selectedCompany} />}
           {active === 'Performance' && <Performance flash={flash} selectedCompany={selectedCompany} />}
           {FEATURES.videoMeetings && active === 'Video Meetings' && <VideoMeetings session={session} flash={flash} />}
@@ -863,7 +870,15 @@ export default function Home() {
               selectedCompany={selectedCompany}
             />
           )}
-          {active === 'Companies' && <Companies openModal={setModal} flash={flash} isSuper={isSuper} />}
+          {active === 'Companies' && (
+            <Companies
+              openModal={setModal}
+              flash={flash}
+              isSuper={isSuper}
+              hasReports={isSuper || pageAllowed('Reports')}
+              isStarter={!isSuper && session?.subscription?.planCode === 'starter'}
+            />
+          )}
           {active === 'Designations' && (
             <Designations
               designations={designations}

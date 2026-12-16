@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import { MONTH_RE, buildPayroll } from '@/app/lib/payroll/engine';
 import { applyLoans } from '@/app/lib/payroll/loans';
+import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
@@ -20,6 +21,12 @@ export async function GET(request: Request) {
   const auth = await requireAuthD1(request);
   if (!auth.ok) return auth.response;
   if (auth.user.role === 'employee') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (auth.user.role !== 'super_admin' && auth.scope) {
+    const ent = await loadCompanyEntitlement(auth.scope);
+    if (ent?.planCode === 'starter') {
+      return NextResponse.json({ error: 'Payroll export requires Business or Enterprise plan.' }, { status: 403 });
+    }
+  }
 
   const { searchParams } = new URL(request.url);
   const month = searchParams.get('month') || '';
