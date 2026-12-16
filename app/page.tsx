@@ -231,11 +231,33 @@ export default function Home() {
     }
   };
 
-  useEffect(() => {
-    fetchLiveLeaves();
-    const interval = setInterval(fetchLiveLeaves, 60000);
-    return () => clearInterval(interval);
+  const [dbNotifications, setDbNotifications] = useState<{ id: number; kind: string; title: string; body: string; actionPath: string | null; scheduledFor: number }[]>([]);
+  const loadDbNotifications = useCallback(() => {
+    fetch('/api/notifications', { cache: 'no-store' })
+      .then(r => (r.ok ? (r.json() as Promise<{ notifications?: any[] }>) : { notifications: [] }))
+      .then(d => setDbNotifications(Array.isArray(d?.notifications) ? d.notifications : []))
+      .catch(() => {});
   }, []);
+  const markNotificationsRead = async (ids: number[]) => {
+    if (!ids.length) return;
+    setDbNotifications(prev => prev.filter(n => !ids.includes(n.id)));
+    await fetch('/api/notifications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    }).catch(() => {});
+  };
+
+  useEffect(() => {
+    if (!session?.userId) return;
+    fetchLiveLeaves();
+    loadDbNotifications();
+    const interval = setInterval(() => {
+      fetchLiveLeaves();
+      loadDbNotifications();
+    }, 60000);
+    return () => clearInterval(interval);
+  }, [session?.userId, loadDbNotifications]);
 
   const pendingLeaves = useMemo(
     () => liveLeaves.filter((l: any) => l.status === 'pending'),
@@ -275,8 +297,27 @@ export default function Home() {
       }
     });
 
+    dbNotifications.forEach(n => {
+      const id = `db-notif-${n.id}`;
+      if (!clearedNotifications.has(id)) {
+        list.push({
+          id,
+          icon: n.kind === 'document_uploaded' ? '🗂' : '•',
+          color: n.kind === 'document_uploaded' ? 'violet' : 'blue',
+          title: n.title,
+          desc: n.body,
+          meta: new Date(n.scheduledFor).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
+          onClick: () => {
+            void markNotificationsRead([n.id]);
+            if (n.kind === 'loan_requested' || (n.actionPath && /Payroll/i.test(n.actionPath))) setActive('Payroll');
+            else if (n.kind === 'document_uploaded' || (n.actionPath && /Employees/i.test(n.actionPath))) setActive('Employees');
+          },
+        });
+      }
+    });
+
     return list;
-  }, [pendingLeaves, announcements, clearedNotifications]);
+  }, [pendingLeaves, announcements, clearedNotifications, dbNotifications]);
 
   // Restore persistent session on initial mount
   useEffect(() => {
@@ -877,6 +918,7 @@ export default function Home() {
               deviceId={deviceId}
               hasInventory={isSuper || pageAllowed('Inventory')}
               hasPerformance={isSuper || pageAllowed('Performance')}
+              hasDocuments={isSuper || session?.subscription?.planCode !== 'starter'}
             />
           )}
           {active === 'Attendance' && <Attendance flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} />}
@@ -966,6 +1008,7 @@ export default function Home() {
           announcements={announcements}
           setAnnouncements={setAnnouncements}
           flash={flash}
+          hasDocuments={isSuper || session?.subscription?.planCode !== 'starter'}
         />
       )}
       {toast && (

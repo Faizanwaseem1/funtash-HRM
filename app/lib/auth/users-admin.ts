@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth, type AuthUser } from '@/app/lib/auth/guard';
+import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 /** Users & Access page: who may manage logins, and on which accounts. */
 export const ROLES = ['super_admin', 'company_admin', 'employee'] as const;
@@ -8,7 +9,18 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function requireUserAdmin(request: Request) {
   const safe = ['GET', 'HEAD'].includes(request.method.toUpperCase());
-  return requireAuth(request, { roles: ['super_admin', 'company_admin'], skipCsrf: safe });
+  const g = await requireAuth(request, { roles: ['super_admin', 'company_admin'], skipCsrf: safe });
+  if (!g.ok) return g;
+  if (g.ctx.user.role !== 'super_admin' && g.ctx.user.companyId) {
+    const ent = await loadCompanyEntitlement(g.ctx.user.companyId);
+    if (ent?.isBlocked) {
+      return { ok: false as const, response: forbidden(ent.blockReason || 'Company subscription is inactive.') };
+    }
+    if (ent?.planCode === 'starter') {
+      return { ok: false as const, response: forbidden('Users & Access requires Business or Enterprise plan.') };
+    }
+  }
+  return g;
 }
 
 /** Super admins manage everyone. Company admins manage only their own company's non-super-admin accounts. */

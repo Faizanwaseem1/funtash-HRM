@@ -35,6 +35,7 @@ export function ModalDialog({
   companies,
   setCompanies,
   flash,
+  hasDocuments = true,
 }: {
   type: Exclude<Modal, null>;
   close: () => void;
@@ -47,7 +48,10 @@ export function ModalDialog({
   companies?: CompanyItem[];
   setCompanies?: (c: CompanyItem[]) => void;
   flash: (s: string) => void;
+  hasDocuments?: boolean;
 }) {
+  const regSteps = hasDocuments ? REG_STEPS : REG_STEPS.filter(s => s.key !== 5);
+  const lastStep = hasDocuments ? LAST_STEP : 4;
   const [step, setStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [stepErrors, setStepErrors] = useState<string[]>([]);
@@ -176,13 +180,13 @@ export function ModalDialog({
   }[type];
 
   const submit = async () => {
-    if (type === 'employee' && step < LAST_STEP) {
+    if (type === 'employee' && step < lastStep) {
       handleContinue();
       return;
     }
 
     if (type === 'employee') {
-      const missing = firstIncomplete(LAST_STEP);
+      const missing = firstIncomplete(lastStep);
       if (missing) {
         const errs = getEmployeeStepErrors(missing, empForm);
         setStepErrors(errs);
@@ -338,7 +342,7 @@ export function ModalDialog({
         <div className="modal-header">
           <div>
             <p className="eyebrow">
-              {type === 'employee' ? `STEP ${step} OF ${LAST_STEP}` : 'ORGANIZATION SETUP'}
+              {type === 'employee' ? `STEP ${step} OF ${lastStep}` : 'ORGANIZATION SETUP'}
             </p>
             <h2>{title}</h2>
           </div>
@@ -348,7 +352,7 @@ export function ModalDialog({
         </div>
 
         {type === 'employee' && (
-          <Tabs tabs={REG_STEPS} value={step as 1 | 2 | 3 | 4 | 5} onChange={k => handleTabClick(k)} />
+          <Tabs tabs={regSteps} value={step as 1 | 2 | 3 | 4 | 5} onChange={k => handleTabClick(k)} />
         )}
 
         <div className="modal-body">
@@ -418,9 +422,9 @@ export function ModalDialog({
               {step > 1 ? 'Back' : 'Cancel'}
             </button>
 
-            {type === 'employee' && step < LAST_STEP ? (
+            {type === 'employee' && step < lastStep ? (
               <button type="button" className="primary-btn" onClick={handleContinue}>
-                Next: {REG_STEPS[step]?.label}
+                Next: {regSteps[step]?.label}
               </button>
             ) : (
               <button

@@ -24,6 +24,8 @@ export type DocKind = (typeof DOC_KINDS)[number]['kind'];
 
 export const docKindInfo = (kind: string) => DOC_KINDS.find(d => d.kind === kind);
 
+export type DocVerificationStatus = 'pending' | 'verified' | 'rejected';
+
 export type EmployeeDoc = {
   id: number;
   kind: string;
@@ -31,4 +33,8 @@ export type EmployeeDoc = {
   fileName: string;
   visible: boolean;
   uploadedAt: number | null;
+  verificationStatus: DocVerificationStatus;
+  rejectionReason: string | null;
+  verifiedAt: number | null;
+  verifiedBy: string | null;
 };

@@ -1,7 +1,7 @@
 'use client';
 
 import { BrandMark } from '@/app/components/common/BrandMark';
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '@/app/lib/leave/csrf-client';
 import { UserSession } from '@/app/components/auth/Login';
 import { NotificationItem, NotificationPanel } from '@/app/components/common/UI';
@@ -9,7 +9,7 @@ import { companyLogoSrc, getCompanyDetails, registerCompanies } from '@/app/type
 import { downloadHtmlAsPdf } from '@/app/lib/htmlToPdf';
 import { FEATURES } from '@/app/lib/features';
 import { VideoMeetings } from '@/app/components/meetings/VideoMeetings';
-import { docKindInfo, type EmployeeDoc } from '@/app/lib/employees/document-kinds';
+import { DOC_KINDS, MAX_DOC_LABEL, docKindInfo, tooLargeFiles, type EmployeeDoc } from '@/app/lib/employees/document-kinds';
 import { EmployeeLoans } from '@/app/components/employees/EmployeeLoans';
 import { EmployeeAssets } from '@/app/components/inventory/EmployeeAssets';
 import { EmployeePerformanceView } from './EmployeePerformanceView';
@@ -140,6 +140,9 @@ export function EmployeePortal({
 
   // Own documents that HR has made visible.
   const [myDocs, setMyDocs] = useState<EmployeeDoc[] | null>(null);
+  const [docBusyKind, setDocBusyKind] = useState('');
+  const [docError, setDocError] = useState('');
+  const docInputs = useRef<Record<string, HTMLInputElement | null>>({});
   useEffect(() => {
     if (active !== 'Documents' || !hasDocuments) return;
     fetch('/api/employees/files', { cache: 'no-store' })
@@ -147,6 +150,33 @@ export function EmployeePortal({
       .then(d => setMyDocs(d.documents || []))
       .catch(() => setMyDocs([]));
   }, [active, hasDocuments]);
+  const uploadMyDoc = async (kind: string, files: FileList | null) => {
+    if (!files?.length) return;
+    const big = tooLargeFiles(Array.from(files));
+    if (big.length) {
+      setDocError(`Not uploaded: ${big.join(', ')} exceeds ${MAX_DOC_LABEL}.`);
+      return;
+    }
+    setDocBusyKind(kind);
+    setDocError('');
+    try {
+      const fd = new FormData();
+      fd.append('kind', kind);
+      Array.from(files).forEach(f => fd.append('file', f));
+      const res = await fetch('/api/employees/files', { method: 'POST', body: fd });
+      const data = (await res.json().catch(() => ({}))) as { documents?: EmployeeDoc[]; error?: string };
+      if (!res.ok) {
+        setDocError(data.error || 'Could not upload document.');
+        return;
+      }
+      setMyDocs(data.documents || []);
+      flash('Document uploaded for HR verification.');
+    } catch {
+      setDocError('Could not reach the server.');
+    } finally {
+      setDocBusyKind('');
+    }
+  };
     // ⭐ Real payslips from the DB
   const [realPayslips, setRealPayslips] = useState<PersonalPayslip[]>([]);
   const [loadingPayslips, setLoadingPayslips] = useState(false);
@@ -1915,36 +1945,128 @@ export function EmployeePortal({
             </>
           )}
 
-          {/* TAB: MY DOCUMENTS (only documents HR has made visible) */}
+          {/* TAB: MY DOCUMENTS (upload optional docs & track HR verification) */}
           {active === 'Documents' && hasDocuments && (
             <>
-              <div style={{ marginBottom: '20px' }}>
-                <h1 style={{ fontSize: '21px', fontWeight: 600, color: '#0f172a', margin: 0 }}>My Documents</h1>
-                <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748b' }}>Documents HR has shared with you.</p>
+              <div style={{ marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <h1 style={{ fontSize: '21px', fontWeight: 600, color: '#0f172a', margin: 0 }}>My Documents</h1>
+                  <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748b' }}>
+                    All documents are optional (max {MAX_DOC_LABEL} per file). HR reviews uploaded documents; rejected documents can be re-uploaded until verified.
+                  </p>
+                </div>
               </div>
+              {docError && (
+                <div style={{ marginBottom: 14, padding: '10px 14px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 12.5 }}>
+                  {docError}
+                </div>
+              )}
               <section className="panel table-panel">
                 <div className="responsive-table">
                   <table>
                     <thead>
-                      <tr><th>Document</th><th>File</th><th>Uploaded</th><th>Action</th></tr>
+                      <tr><th>Document</th><th>Status</th><th>File</th><th>Uploaded</th><th>Action</th></tr>
                     </thead>
                     <tbody>
-                      {myDocs === null && (
-                        <tr><td colSpan={4} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>Loading…</td></tr>
-                      )}
-                      {myDocs !== null && myDocs.length === 0 && (
-                        <tr><td colSpan={4} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>No documents shared with you yet.</td></tr>
-                      )}
-                      {(myDocs || []).map(d => {
-                        const url = `/api/employees/documents?key=${encodeURIComponent(d.fileKey)}`;
+                      {myDocs === null ? (
+                        <tr><td colSpan={5} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>Loading…</td></tr>
+                      ) : DOC_KINDS.map(slot => {
+                        const files = (myDocs || []).filter(d => d.kind === slot.kind);
+                        const singleDoc = !slot.multi ? files[0] : undefined;
+                        const canUpload = slot.multi || !singleDoc || singleDoc.verificationStatus !== 'verified';
+                        const isUploading = docBusyKind === slot.kind;
+                        const statusPill = (st: EmployeeDoc['verificationStatus']) => {
+                          const cfg = st === 'verified'
+                            ? { bg: '#dcfce7', color: '#166534', border: '#bbf7d0', label: 'Verified' }
+                            : st === 'rejected'
+                              ? { bg: '#fee2e2', color: '#b91c1c', border: '#fecaca', label: 'Rejected' }
+                              : { bg: '#fef3c7', color: '#92400e', border: '#fde68a', label: 'Pending Review' };
+                          return (
+                            <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: cfg.bg, color: cfg.color, border: `1px solid ${cfg.border}` }}>
+                              {cfg.label}
+                            </span>
+                          );
+                        };
                         return (
-                          <tr key={d.id}>
-                            <td><strong>{docKindInfo(d.kind)?.label || d.kind}</strong></td>
-                            <td>{d.fileName}</td>
-                            <td>{d.uploadedAt ? new Date(d.uploadedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Karachi' }) : '—'}</td>
-                            <td style={{ display: 'flex', gap: 6 }}>
-                              <button type="button" className="action-row-btn" onClick={() => window.open(url, '_blank')}>View</button>
-                              <button type="button" className="action-row-btn" onClick={() => window.open(url + '&download=1', '_blank')}>⬇ Download</button>
+                          <tr key={slot.kind}>
+                            <td>
+                              <strong>{slot.label}</strong>
+                              <span style={{ marginLeft: 6, fontSize: 10.5, color: '#64748b', background: '#f1f5f9', padding: '1px 6px', borderRadius: 4 }}>
+                                {slot.multi ? 'Optional · Multiple' : 'Optional'}
+                              </span>
+                            </td>
+                            <td>
+                              {files.length === 0 ? (
+                                <span style={{ fontSize: 11.5, color: '#94a3b8' }}>Not uploaded</span>
+                              ) : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                  {files.map(d => (
+                                    <div key={d.id}>
+                                      {statusPill(d.verificationStatus)}
+                                      {d.verificationStatus === 'rejected' && d.rejectionReason && (
+                                        <div style={{ fontSize: 11, color: '#b91c1c', marginTop: 3 }}>
+                                          {d.rejectionReason}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              {files.length === 0 ? '—' : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                  {files.map(d => (
+                                    <span key={d.id} style={{ fontSize: 12.5, color: '#334155' }}>{d.fileName}</span>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              {files.length === 0 ? '—' : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                  {files.map(d => (
+                                    <span key={d.id} style={{ fontSize: 12, color: '#64748b' }}>
+                                      {d.uploadedAt ? new Date(d.uploadedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Karachi' }) : '—'}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                                {files.map(d => {
+                                  const url = `/api/employees/documents?key=${encodeURIComponent(d.fileKey)}`;
+                                  return (
+                                    <div key={d.id} style={{ display: 'inline-flex', gap: 4 }}>
+                                      <button type="button" className="action-row-btn" onClick={() => window.open(url, '_blank')}>View</button>
+                                      <button type="button" className="action-row-btn" onClick={() => window.open(url + '&download=1', '_blank')}>⬇</button>
+                                    </div>
+                                  );
+                                })}
+                                {canUpload && (
+                                  <>
+                                    <input
+                                      ref={el => { docInputs.current[slot.kind] = el; }}
+                                      type="file"
+                                      multiple={slot.multi}
+                                      style={{ display: 'none' }}
+                                      onChange={e => {
+                                        void uploadMyDoc(slot.kind, e.target.files);
+                                        e.target.value = '';
+                                      }}
+                                    />
+                                    <button
+                                      type="button"
+                                      className={singleDoc?.verificationStatus === 'rejected' ? 'primary-btn btn-sm' : 'secondary-btn btn-sm'}
+                                      disabled={isUploading}
+                                      onClick={() => docInputs.current[slot.kind]?.click()}
+                                    >
+                                      {isUploading ? 'Uploading…' : singleDoc?.verificationStatus === 'rejected' ? 'Re-upload' : singleDoc ? 'Replace' : slot.multi ? 'Add file' : 'Upload'}
+                                    </button>
+                                  </>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );

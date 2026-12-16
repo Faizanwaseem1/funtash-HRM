@@ -34,6 +34,8 @@ const monthLabel = (m: string) => {
 const STATUS: Record<string, { label: string; tone: 'good' | 'bad' | 'warn' | 'muted' | 'brand' }> = {
   active: { label: 'Deducting', tone: 'brand' },
   paused: { label: 'Not deducting', tone: 'warn' },
+  pending: { label: 'Pending HR Review', tone: 'warn' },
+  rejected: { label: 'Rejected', tone: 'bad' },
   closed: { label: 'Repaid', tone: 'good' },
   cancelled: { label: 'Cancelled', tone: 'muted' },
   scheduled: { label: 'Scheduled', tone: 'brand' },
@@ -54,6 +56,7 @@ export function EmployeeLoans({ employeeId, editable = false, self = false }: { 
   const [adding, setAdding] = useState<Kind | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [editInst, setEditInst] = useState<{ id: number; value: string } | null>(null);
+  const [reviewing, setReviewing] = useState<{ id: number; mode: 'approve' | 'reject'; amount: string; installment: string; startMonth: string; deduct: boolean; notes: string } | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [confirm, confirmNode] = useConfirm();
 
@@ -136,16 +139,23 @@ export function EmployeeLoans({ employeeId, editable = false, self = false }: { 
 
       {error && <div style={{ fontSize: 12.5, color: '#b91c1c', fontWeight: 600 }}>{error}</div>}
 
-      {/* New loan / support */}
-      {editable && !adding && (
+      {/* New loan / support (Admin) or Apply for Loan (Employee) */}
+      {(editable || self) && !adding && (
         <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" className="primary-btn" onClick={() => startAdding('loan')}>New loan</button>
-          <button type="button" className="secondary-btn" onClick={() => startAdding('support')}>New support</button>
+          {editable && (
+            <>
+              <button type="button" className="primary-btn" onClick={() => startAdding('loan')}>New loan</button>
+              <button type="button" className="secondary-btn" onClick={() => startAdding('support')}>New support</button>
+            </>
+          )}
+          {self && !editable && (
+            <button type="button" className="primary-btn" onClick={() => startAdding('loan')}>Apply for Loan</button>
+          )}
         </div>
       )}
-      {editable && adding && (
+      {(editable || self) && adding && (
         <div style={{ border: '1px solid #d9d3ea', background: '#faf9fd', borderRadius: 12, padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <strong style={{ fontSize: 13.5, color: '#382665' }}>{adding === 'loan' ? 'New loan' : 'New support'}</strong>
+          <strong style={{ fontSize: 13.5, color: '#382665' }}>{self && !editable ? 'Apply for a Loan' : adding === 'loan' ? 'New loan' : 'New support'}</strong>
 
           {adding === 'support' && (
             <div>
@@ -170,14 +180,14 @@ export function EmployeeLoans({ employeeId, editable = false, self = false }: { 
             <Field label={repays ? 'Deduct from (payroll month) *' : 'Add to salary of (payroll month) *'}>
               <input type="month" value={form.startMonth} onChange={e => setForm({ ...form, startMonth: e.target.value })} style={input} />
             </Field>
-            {repays && (
+            {repays && editable && (
               <Field label="Paid to employee on">
                 <input type="date" value={form.disbursedOn} onChange={e => setForm({ ...form, disbursedOn: e.target.value })} style={input} />
               </Field>
             )}
           </div>
 
-          {repays && (
+          {repays && editable && (
             <div>
               <span style={labelCss}>Deduct from salary *</span>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -261,7 +271,9 @@ export function EmployeeLoans({ employeeId, editable = false, self = false }: { 
         }
 
         const pct = l.amount > 0 ? Math.min(100, Math.round((l.repaid / l.amount) * 100)) : 0;
-        const canEdit = editable && l.status !== 'closed' && l.status !== 'cancelled';
+        const isPending = l.status === 'pending';
+        const isRejected = l.status === 'rejected';
+        const canEdit = editable && !isPending && !isRejected && l.status !== 'closed' && l.status !== 'cancelled';
         return (
           <div key={l.id} style={card}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
@@ -275,21 +287,129 @@ export function EmployeeLoans({ employeeId, editable = false, self = false }: { 
                 <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
                   {rs(l.installment)}/month from {monthLabel(l.startMonth)}
                   {l.disbursedOn ? ` · paid out ${l.disbursedOn}` : ''}
-                  {l.remaining > 0 && l.status !== 'cancelled' ? ` · ${l.monthsLeft} month${l.monthsLeft === 1 ? '' : 's'} left` : ''}
+                  {!isPending && !isRejected && l.remaining > 0 && l.status !== 'cancelled' ? ` · ${l.monthsLeft} month${l.monthsLeft === 1 ? '' : 's'} left` : ''}
                 </div>
               </div>
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 11, color: '#64748b' }}>Remaining</div>
-                <div style={{ fontSize: 15, fontWeight: 800, color: l.remaining > 0 ? '#b91c1c' : '#15803d' }}>{rs(l.remaining)}</div>
+              {!isPending && !isRejected && (
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: 11, color: '#64748b' }}>Remaining</div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: l.remaining > 0 ? '#b91c1c' : '#15803d' }}>{rs(l.remaining)}</div>
+                </div>
+              )}
+            </div>
+
+            {!isPending && !isRejected && (
+              <>
+                <div style={{ height: 6, borderRadius: 999, background: '#f1f5f9', marginTop: 10, overflow: 'hidden' }}>
+                  <div style={{ width: `${pct}%`, height: '100%', background: pct >= 100 ? '#16a34a' : '#382665' }} />
+                </div>
+                <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{rs(l.repaid)} repaid ({pct}%)</div>
+              </>
+            )}
+
+            {l.notes && <div style={{ fontSize: 12, color: isRejected ? '#b91c1c' : '#475569', marginTop: 8, whiteSpace: 'pre-wrap' }}>{isRejected ? `Reason: ${l.notes}` : l.notes}</div>}
+
+            {editable && isPending && (
+              <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="primary-btn btn-sm"
+                    disabled={!!busy}
+                    onClick={() => setReviewing(
+                      reviewing?.id === l.id && reviewing.mode === 'approve'
+                        ? null
+                        : { id: l.id, mode: 'approve', amount: String(l.amount), installment: String(l.installment), startMonth: l.startMonth, deduct: true, notes: '' },
+                    )}
+                  >
+                    Approve / Set Amount
+                  </button>
+                  <button
+                    type="button"
+                    className="danger-btn outline btn-sm"
+                    disabled={!!busy}
+                    onClick={() => setReviewing(
+                      reviewing?.id === l.id && reviewing.mode === 'reject'
+                        ? null
+                        : { id: l.id, mode: 'reject', amount: String(l.amount), installment: String(l.installment), startMonth: l.startMonth, deduct: true, notes: '' },
+                    )}
+                  >
+                    Reject
+                  </button>
+                </div>
+                {reviewing?.id === l.id && reviewing.mode === 'approve' && (
+                  <div style={{ border: '1px solid #bbf7d0', background: '#f0fdf4', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <strong style={{ fontSize: 12.5, color: '#166534' }}>Approve Loan (adjust amount if needed)</strong>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                      <Field label="Approved Amount (Rs)">
+                        <input type="number" min={1} value={reviewing.amount} onChange={e => setReviewing({ ...reviewing, amount: e.target.value })} style={input} />
+                      </Field>
+                      <Field label="Monthly Installment (Rs)">
+                        <input type="number" min={1} value={reviewing.installment} onChange={e => setReviewing({ ...reviewing, installment: e.target.value })} style={input} />
+                      </Field>
+                      <Field label="Start Month">
+                        <input type="month" value={reviewing.startMonth} onChange={e => setReviewing({ ...reviewing, startMonth: e.target.value })} style={input} />
+                      </Field>
+                    </div>
+                    <Field label="HR Note (optional)">
+                      <input type="text" value={reviewing.notes} onChange={e => setReviewing({ ...reviewing, notes: e.target.value })} placeholder="e.g. Approved for Rs 50,000" style={input} />
+                    </Field>
+                    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                      <button type="button" className="secondary-btn btn-sm" onClick={() => setReviewing(null)}>Cancel</button>
+                      <button type="button" className="primary-btn btn-sm" disabled={!!busy} onClick={async () => {
+                        const ok = await call(`rev-${l.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({
+                            id: l.id,
+                            action: 'approve',
+                            amount: Number(reviewing.amount),
+                            installment: Number(reviewing.installment),
+                            startMonth: reviewing.startMonth,
+                            deduct: reviewing.deduct,
+                            notes: reviewing.notes,
+                          }),
+                        });
+                        if (ok) setReviewing(null);
+                      }}>
+                        {busy === `rev-${l.id}` ? 'Approving…' : 'Confirm Approve'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {reviewing?.id === l.id && reviewing.mode === 'reject' && (
+                  <div style={{ border: '1px solid #fecaca', background: '#fef2f2', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <Field label="Rejection Reason">
+                      <input type="text" value={reviewing.notes} onChange={e => setReviewing({ ...reviewing, notes: e.target.value })} placeholder="Explain why this request was rejected…" style={input} />
+                    </Field>
+                    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                      <button type="button" className="secondary-btn btn-sm" onClick={() => setReviewing(null)}>Cancel</button>
+                      <button type="button" className="danger-btn btn-sm" disabled={!!busy} onClick={async () => {
+                        const ok = await call(`rev-${l.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ id: l.id, action: 'reject', notes: reviewing.notes }),
+                        });
+                        if (ok) setReviewing(null);
+                      }}>
+                        {busy === `rev-${l.id}` ? 'Rejecting…' : 'Confirm Reject'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
+            )}
 
-            <div style={{ height: 6, borderRadius: 999, background: '#f1f5f9', marginTop: 10, overflow: 'hidden' }}>
-              <div style={{ width: `${pct}%`, height: '100%', background: pct >= 100 ? '#16a34a' : '#382665' }} />
-            </div>
-            <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{rs(l.repaid)} repaid ({pct}%)</div>
-
-            {l.notes && <div style={{ fontSize: 12, color: '#475569', marginTop: 8, whiteSpace: 'pre-wrap' }}>{l.notes}</div>}
+            {self && !editable && isPending && (
+              <div style={{ marginTop: 10 }}>
+                <button
+                  type="button"
+                  className="secondary-btn btn-sm"
+                  disabled={!!busy}
+                  onClick={() => call(`can-${l.id}`, { method: 'PATCH', body: JSON.stringify({ id: l.id, status: 'cancelled' }) })}
+                >
+                  Cancel request
+                </button>
+              </div>
+            )}
 
             {canEdit && (
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: 12.5, fontWeight: 600, color: '#334155', cursor: 'pointer' }}>

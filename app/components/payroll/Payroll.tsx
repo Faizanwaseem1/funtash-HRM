@@ -37,7 +37,7 @@ export function Payroll({
   isBasicPayroll?: boolean;
 }) {
   const [payroll, setPayroll] = useState<PayrollItem[]>([]);
-  const [pageTab, setPageTab] = useState<'register' | 'report'>('register');
+  const [pageTab, setPageTab] = useState<'register' | 'report' | 'loans'>('register');
   const [loading, setLoading] = useState(true);
   const [graceMinutes, setGraceMinutes] = useState<number>(15);
   const [month, setMonth] = useState<string>(() => {
@@ -78,6 +78,20 @@ export function Payroll({
   const [selectedSlip, setSelectedSlip] = useState<PayrollItem | null>(null);
   // Loans window for one employee (add / change / pause loans; installments come off net pay).
   const [loanEmp, setLoanEmp] = useState<PayrollItem | null>(null);
+  const [pendingLoans, setPendingLoans] = useState<{ id: number; employeeId: number; employeeName: string; employeeCode: string; amount: number; installment: number; reason: string; startMonth: string }[]>([]);
+  const [allCompanyLoans, setAllCompanyLoans] = useState<{ id: number; employeeId: number; employeeName: string; employeeCode: string; kind: string; repayable: boolean; amount: number; repaid: number; remaining: number; installment: number; reason: string; startMonth: string; notes: string; status: string }[]>([]);
+  const [loanFilter, setLoanFilter] = useState<'all' | 'pending' | 'approved' | 'closed' | 'rejected'>('all');
+  const loadPendingLoans = async () => {
+    if (isBasicPayroll) return;
+    try {
+      const res = await fetch('/api/employees/loans?all=1', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { pending?: any[]; loans?: any[] };
+      setPendingLoans(Array.isArray(data.pending) ? data.pending : []);
+      setAllCompanyLoans(Array.isArray(data.loans) ? data.loans : []);
+    } catch { /* ignore */ }
+  };
+  useEffect(() => { void loadPendingLoans(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [isBasicPayroll]);
   const [confirm, confirmNode] = useConfirm();
   const [compEmp, setCompEmp] = useState<PayrollItem | null>(null);
   const [compAmount, setCompAmount] = useState('');
@@ -455,7 +469,11 @@ export function Payroll({
   const pageTabs = isBasicPayroll ? null : (
     <div style={{ marginBottom: 14 }}>
       <Tabs
-        tabs={[{ key: 'register' as const, label: 'Monthly payroll' }, { key: 'report' as const, label: 'Salary report' }]}
+        tabs={[
+          { key: 'register' as const, label: 'Monthly payroll' },
+          { key: 'report' as const, label: 'Salary report' },
+          { key: 'loans' as const, label: 'Loan requests', badge: pendingLoans.length || '' },
+        ]}
         value={pageTab}
         onChange={t => { setDetailEmployeeId(null); setPageTab(t); }}
       />
@@ -472,6 +490,148 @@ export function Payroll({
           defaultCompany={companyFilter !== 'All companies' ? companyFilter : undefined}
           flash={flash}
         />
+      </>
+    );
+  }
+
+  if (!isBasicPayroll && pageTab === 'loans') {
+    const filteredLoans = allCompanyLoans.filter(l => {
+      if (loanFilter === 'pending') return l.status === 'pending';
+      if (loanFilter === 'approved') return l.status === 'active' || l.status === 'paused';
+      if (loanFilter === 'closed') return l.status === 'closed';
+      if (loanFilter === 'rejected') return l.status === 'rejected' || l.status === 'cancelled';
+      return true;
+    });
+    const totalGiven = allCompanyLoans.filter(l => l.status === 'active' || l.status === 'paused' || l.status === 'closed').reduce((s, l) => s + l.amount, 0);
+    const totalRepaid = allCompanyLoans.filter(l => l.repayable).reduce((s, l) => s + l.repaid, 0);
+    const totalOutstanding = allCompanyLoans.filter(l => l.repayable && (l.status === 'active' || l.status === 'paused')).reduce((s, l) => s + l.remaining, 0);
+    const statusLabel = (st: string) => {
+      if (st === 'pending') return { label: 'Pending Review', bg: '#fef3c7', color: '#92400e', border: '#fde68a' };
+      if (st === 'active') return { label: 'Approved · Deducting', bg: '#dcfce7', color: '#166534', border: '#bbf7d0' };
+      if (st === 'paused') return { label: 'Approved · Paused', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
+      if (st === 'closed') return { label: 'Repaid', bg: '#dbeafe', color: '#1e40af', border: '#bfdbfe' };
+      if (st === 'rejected') return { label: 'Rejected', bg: '#fee2e2', color: '#b91c1c', border: '#fecaca' };
+      return { label: st, bg: '#f1f5f9', color: '#64748b', border: '#cbd5e1' };
+    };
+    return (
+      <>
+        <PageHeader eyebrow="COMPENSATION & BENEFITS" title="Payroll" desc="Review employee loan requests, approved loans, repayments, and balances." />
+        {pageTabs}
+        <div className="kpi-grid" style={{ marginBottom: 16 }}>
+          <Metric icon={<Icon name="alert" size={18} />} title="Pending Requests" value={String(pendingLoans.length)} trend="Awaiting HR decision" tone="amber" />
+          <Metric icon={<Icon name="card" size={18} />} title="Total Approved / Given" value={`₨ ${totalGiven.toLocaleString()}`} trend="All approved loans & support" tone="blue" />
+          <Metric icon={<Icon name="check" size={18} />} title="Total Repaid" value={`₨ ${totalRepaid.toLocaleString()}`} trend="Deducted via payroll" tone="green" />
+          <Metric icon={<Icon name="star" size={18} />} title="Outstanding Balance" value={`₨ ${totalOutstanding.toLocaleString()}`} trend="Remaining to recover" tone="purple" />
+        </div>
+        <section className="panel table-panel" style={{ padding: 18 }}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+            {([
+              ['all', `All (${allCompanyLoans.length})`],
+              ['pending', `Pending (${pendingLoans.length})`],
+              ['approved', 'Approved / Active'],
+              ['closed', 'Repaid'],
+              ['rejected', 'Rejected / Cancelled'],
+            ] as const).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                className={loanFilter === k ? 'primary-btn btn-sm' : 'secondary-btn btn-sm'}
+                onClick={() => setLoanFilter(k)}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          {filteredLoans.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: 36, color: '#64748b', fontSize: 13 }}>
+              No loans match this filter.
+            </div>
+          ) : (
+            <div className="responsive-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Amount</th>
+                    <th>Installment</th>
+                    <th>Start Month</th>
+                    <th>Repaid / Remaining</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredLoans.map(req => {
+                    const matched = payroll.find(p => p.employeeId === req.employeeId);
+                    const st = statusLabel(req.status);
+                    return (
+                      <tr key={req.id}>
+                        <td>
+                          <strong>{req.employeeName}</strong>
+                          <div style={{ fontSize: 11, color: '#64748b' }}>{req.employeeCode || '—'} · {req.reason}</div>
+                          {req.notes && <div style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>{req.notes}</div>}
+                        </td>
+                        <td><strong>Rs {req.amount.toLocaleString()}</strong></td>
+                        <td>{req.repayable ? `Rs ${req.installment.toLocaleString()}/mo` : 'One-time support'}</td>
+                        <td>{req.startMonth}</td>
+                        <td>
+                          {req.repayable ? (
+                            <div style={{ fontSize: 12 }}>
+                              <span style={{ color: '#15803d', fontWeight: 600 }}>Rs {req.repaid.toLocaleString()}</span>
+                              {' / '}
+                              <span style={{ color: req.remaining > 0 ? '#b91c1c' : '#64748b', fontWeight: 600 }}>Rs {req.remaining.toLocaleString()} left</span>
+                            </div>
+                          ) : '—'}
+                        </td>
+                        <td>
+                          <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
+                            {st.label}
+                          </span>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className={req.status === 'pending' ? 'primary-btn btn-sm' : 'secondary-btn btn-sm'}
+                            onClick={() => setLoanEmp(matched || ({
+                              employeeId: req.employeeId,
+                              employeeName: req.employeeName,
+                              employeeCode: req.employeeCode,
+                              status: 'draft',
+                            } as PayrollItem))}
+                          >
+                            {req.status === 'pending' ? 'Review & Decide' : 'Details / Manage'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        {loanEmp && (
+          <div className="modal-backdrop" onMouseDown={e => { if (e.currentTarget === e.target) { setLoanEmp(null); fetchPayroll(month); void loadPendingLoans(); } }}>
+            <div className="modal" style={{ maxWidth: 680 }}>
+              <div className="modal-header">
+                <div>
+                  <p className="eyebrow">LOANS &amp; SUPPORT</p>
+                  <h2 style={{ fontSize: 17 }}>{loanEmp.employeeName}{loanEmp.employeeCode ? ` · ${loanEmp.employeeCode}` : ''}</h2>
+                  <p style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                    Review loan request, adjust approved amount or installment, or reject.
+                  </p>
+                </div>
+                <button type="button" className="modal-close-btn" onClick={() => { setLoanEmp(null); fetchPayroll(month); void loadPendingLoans(); }}>×</button>
+              </div>
+              <div className="modal-body">
+                <EmployeeLoans employeeId={loanEmp.employeeId} editable />
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="primary-btn" onClick={() => { setLoanEmp(null); fetchPayroll(month); void loadPendingLoans(); }}>Done</button>
+              </div>
+            </div>
+          </div>
+        )}
       </>
     );
   }
@@ -572,6 +732,45 @@ export function Payroll({
           tone="purple"
         />
       </div>
+
+      {!isBasicPayroll && pendingLoans.length > 0 && (
+        <section className="panel" style={{ padding: '14px 18px', marginBottom: 16, borderLeft: '4px solid #f59e0b', background: '#fffbeb' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <strong style={{ fontSize: 13.5, color: '#92400e' }}>Pending Employee Loan Requests ({pendingLoans.length})</strong>
+              <div style={{ fontSize: 12, color: '#78350f' }}>Review requested amount, adjust installment, or approve/reject.</div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {pendingLoans.map(req => {
+              const matched = payroll.find(p => p.employeeId === req.employeeId);
+              return (
+                <div key={req.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, background: '#fff', border: '1px solid #fde68a', borderRadius: 10, padding: '10px 14px', flexWrap: 'wrap' }}>
+                  <div>
+                    <strong style={{ fontSize: 13, color: '#0f172a' }}>{req.employeeName}</strong>
+                    {req.employeeCode && <span style={{ marginLeft: 6, fontSize: 11.5, color: '#64748b' }}>{req.employeeCode}</span>}
+                    <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
+                      Requested <b>Rs {req.amount.toLocaleString()}</b> ({req.reason}) · Rs {req.installment.toLocaleString()}/mo from {req.startMonth}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="primary-btn btn-sm"
+                    onClick={() => setLoanEmp(matched || ({
+                      employeeId: req.employeeId,
+                      employeeName: req.employeeName,
+                      employeeCode: req.employeeCode,
+                      status: 'draft',
+                    } as PayrollItem))}
+                  >
+                    Review &amp; Decide
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Control & Filter Bar */}
       <div
@@ -1131,7 +1330,7 @@ export function Payroll({
 
       {/* Modal: Loans for one employee */}
       {loanEmp && (
-        <div className="modal-backdrop" onMouseDown={e => { if (e.currentTarget === e.target) { setLoanEmp(null); fetchPayroll(month); } }}>
+        <div className="modal-backdrop" onMouseDown={e => { if (e.currentTarget === e.target) { setLoanEmp(null); fetchPayroll(month); void loadPendingLoans(); } }}>
           <div className="modal" style={{ maxWidth: 760, width: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column' }}>
             <div className="modal-header">
               <div>
@@ -1142,14 +1341,14 @@ export function Payroll({
                   {loanEmp.status === 'processed' ? `. ${month} is already processed, so changes apply from next month (or reopen ${month}).` : '.'}
                 </p>
               </div>
-              <button type="button" className="modal-close-btn" onClick={() => { setLoanEmp(null); fetchPayroll(month); }}>×</button>
+              <button type="button" className="modal-close-btn" onClick={() => { setLoanEmp(null); fetchPayroll(month); void loadPendingLoans(); }}>×</button>
             </div>
             <div className="modal-body" style={{ overflowY: 'auto' }}>
               <EmployeeLoans employeeId={loanEmp.employeeId} editable />
             </div>
             <div className="modal-footer">
               <span style={{ marginRight: 'auto', fontSize: 12, color: '#64748b' }}>Saved immediately. Payroll refreshes when you close.</span>
-              <button type="button" className="primary-btn" onClick={() => { setLoanEmp(null); fetchPayroll(month); }}>Done</button>
+              <button type="button" className="primary-btn" onClick={() => { setLoanEmp(null); fetchPayroll(month); void loadPendingLoans(); }}>Done</button>
             </div>
           </div>
         </div>

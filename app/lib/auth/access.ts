@@ -44,7 +44,7 @@ const RULE_LIST: Rule[] = [
   { prefix: '/api/livekit', read: 'open', write: 'open' },
 
   { prefix: '/api/super-admin', read: 'super', write: 'super' },
-  { prefix: '/api/users', read: P('Users & Access'), write: P('Users & Access') },
+  { prefix: '/api/users', read: 'open', write: 'open' },
   { prefix: '/api/access-roles', read: P('Users & Access'), write: P('Users & Access') },
   { prefix: '/api/activity', read: P('Activity Log'), write: P('Activity Log') },
 

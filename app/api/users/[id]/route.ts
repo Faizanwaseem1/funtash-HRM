@@ -3,7 +3,7 @@ import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { checkPasswordStrength, hashPassword } from '@/app/lib/auth/password';
 import { ROLES, USER_SELECT, canManage, forbidden, publicUser, requireUserAdmin, type Role } from '@/app/lib/auth/users-admin';
-import { checkAdminLimit } from '@/app/lib/saas/plans';
+import { checkAdminLimit, loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 type Ctx = { params: Promise<{ id: string }> };
@@ -78,17 +78,24 @@ export async function PATCH(request: Request, { params }: Ctx) {
     if (!self) revoke = true;
   }
   if (b.accessRoleId !== undefined) {
-    // Admin-panel role. Takes effect on the next click; no sign-out needed.
-    const finalRole = String(b.role ?? target.role);
-    let accessRoleId = b.accessRoleId == null || b.accessRoleId === '' ? null : Number(b.accessRoleId);
-    if (finalRole === 'super_admin') accessRoleId = null;
-    if (accessRoleId != null && !(await db().prepare('SELECT 1 FROM access_roles WHERE id = ?').bind(accessRoleId).first())) {
-      return NextResponse.json({ error: 'Choose a valid role.' }, { status: 400 });
+    let canCustomRoles = me.role === 'super_admin';
+    if (!canCustomRoles && me.companyId) {
+      const ent = await loadCompanyEntitlement(me.companyId);
+      canCustomRoles = Boolean(ent?.allowedPages.includes('Users & Access'));
     }
-    if (finalRole === 'company_admin' && accessRoleId == null) {
-      return NextResponse.json({ error: 'A company admin login needs a role.' }, { status: 400 });
+    if (canCustomRoles) {
+      // Admin-panel role. Takes effect on the next click; no sign-out needed.
+      const finalRole = String(b.role ?? target.role);
+      let accessRoleId = b.accessRoleId == null || b.accessRoleId === '' ? null : Number(b.accessRoleId);
+      if (finalRole === 'super_admin') accessRoleId = null;
+      if (accessRoleId != null && !(await db().prepare('SELECT 1 FROM access_roles WHERE id = ?').bind(accessRoleId).first())) {
+        return NextResponse.json({ error: 'Choose a valid role.' }, { status: 400 });
+      }
+      if (finalRole === 'company_admin' && accessRoleId == null) {
+        return NextResponse.json({ error: 'A company admin login needs a role.' }, { status: 400 });
+      }
+      sets.push('access_role_id = ?'); binds.push(accessRoleId);
     }
-    sets.push('access_role_id = ?'); binds.push(accessRoleId);
   }
   if (b.mustChangePassword !== undefined) { sets.push('must_change_password = ?'); binds.push(b.mustChangePassword ? 1 : 0); }
   if (b.unlock) sets.push('failed_login_count = 0', 'locked_until = NULL');

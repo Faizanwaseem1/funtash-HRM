@@ -23,6 +23,7 @@ export function EmployeeProfileModal({
   assetsRefreshKey = 0,
   hasInventory = true,
   hasPerformance = true,
+  hasDocuments = true,
 }: {
   employee: Employee;
   onClose: () => void;
@@ -39,6 +40,7 @@ export function EmployeeProfileModal({
   assetsRefreshKey?: number;
   hasInventory?: boolean;
   hasPerformance?: boolean;
+  hasDocuments?: boolean;
 }) {
   const empCode = empIdOf(employee);
   const isActive = String(employee.status || 'active').toLowerCase() !== 'inactive';
@@ -246,6 +248,7 @@ export function EmployeeProfileModal({
             </div>
           </div>
 
+          {hasDocuments && (
           <div style={{ marginTop: '16px' }}>
             <h4
               style={{
@@ -262,6 +265,7 @@ export function EmployeeProfileModal({
 
             <EmployeeDocuments employeeId={Number((employee as any).id)} />
           </div>
+          )}
 
           {hasInventory && (
             <div style={{ marginTop: '16px' }}>

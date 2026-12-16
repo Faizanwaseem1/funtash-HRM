@@ -102,6 +102,7 @@ interface Props {
   employee: Employee | null;
   onClose: () => void;
   onSaved: () => void;
+  hasDocuments?: boolean;
 }
 
 import { PhotoPicker } from '@/app/components/common/PhotoPicker';
@@ -110,7 +111,7 @@ import { InactivationModal } from './InactivationModal';
 import { apiFetch } from '@/app/lib/leave/csrf-client';
 import { Tabs, useConfirm } from '@/app/components/common/ui-kit';
 
-export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
+export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = true }: Props) {
   const [form, setForm] = useState<any>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -359,7 +360,7 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
         </div>
 
         {/* Section tabs */}
-        <Tabs tabs={TABS} value={tab} onChange={setTab} />
+        <Tabs tabs={hasDocuments ? TABS : TABS.filter(t => t.key !== 'documents')} value={tab} onChange={setTab} />
 
         {/* Body */}
         <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignContent: 'start', minHeight: 380 }}>
@@ -821,7 +822,7 @@ export function EmployeeEditModal({ employee, onClose, onSaved }: Props) {
             </>
           )}
 
-          {tab === 'documents' && (
+          {hasDocuments && tab === 'documents' && (
             <>
               <TabHeading title="Documents" desc="Upload, view and choose what the employee can see. Saved immediately." />
             <div style={{ gridColumn: '1 / -1' }}>

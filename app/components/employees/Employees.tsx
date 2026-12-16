@@ -29,6 +29,7 @@ export function Employees({
   deviceId = '',
   hasInventory = true,
   hasPerformance = true,
+  hasDocuments = true,
 }: {
   employees: Employee[];
   setEmployees: (v: Employee[]) => void;
@@ -39,6 +40,7 @@ export function Employees({
   deviceId?: string;
   hasInventory?: boolean;
   hasPerformance?: boolean;
+  hasDocuments?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [withoutDeviceCode, setWithoutDeviceCode] = useState<number | null>(null);
@@ -727,6 +729,7 @@ export function Employees({
           assetsRefreshKey={assetsRefreshKey}
           hasInventory={hasInventory}
           hasPerformance={hasPerformance}
+          hasDocuments={hasDocuments}
         />
       )}
 
@@ -817,6 +820,7 @@ export function Employees({
       {editingEmployee && (
         <EmployeeEditModal
           employee={editingEmployee}
+          hasDocuments={hasDocuments}
           onClose={() => { setEditingEmployee(null); reloadEmployees(); }}
           onSaved={() => {
             setEditingEmployee(null);

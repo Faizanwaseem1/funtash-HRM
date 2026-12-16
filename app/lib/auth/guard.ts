@@ -9,6 +9,7 @@ import {
 } from './session';
 import { verifyCsrf } from './csrf';
 import { allowed, loadAccess, logActivity, ruleFor, type Access } from './access';
+import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 import { getRuntimeEnv } from '@/app/lib/runtime';
 
 export type AuthUser = {
@@ -100,6 +101,16 @@ export async function requireAuth(
 
   // Fail closed: a non-super admin without a company would otherwise get an unscoped (all companies) view.
   if (role === 'company_admin' && companyId == null) return forbidden('Your login is not linked to a company.');
+
+  // Block all data APIs for expired / suspended / cancelled subscriptions (both admins and employees),
+  // while keeping /api/auth/* available so the UI can show the Subscription Paused screen and allow Sign Out.
+  if (user.role !== 'super_admin' && !path.startsWith('/api/auth/') && !access) {
+    const effCompanyId = companyId ?? (user.employeeId ? await employeeCompany(user.employeeId) : null);
+    if (effCompanyId != null) {
+      const ent = await loadCompanyEntitlement(effCompanyId);
+      if (ent?.isBlocked) return forbidden(ent.blockReason || 'Company subscription is inactive.');
+    }
+  }
 
   // Role check
   if (opts.roles && opts.roles.length > 0 && !opts.roles.includes(role)) {

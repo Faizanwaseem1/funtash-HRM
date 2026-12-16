@@ -20,6 +20,8 @@ export function EmployeeDocuments({ employeeId, editable = false }: { employeeId
   const [access, setAccess] = useState(false);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [kindView, setKindView] = useState<string>('');
+  const [rejectingId, setRejectingId] = useState<number | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
   const inputs = useRef<Record<string, HTMLInputElement | null>>({});
   const [confirm, confirmNode] = useConfirm();
   const togglePick = (id: number) => setPicked(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -67,6 +69,12 @@ export function EmployeeDocuments({ employeeId, editable = false }: { employeeId
   };
   const setVisible = (body: { id?: number; ids?: number[]; employeeId?: number; visible: boolean }, key: string) =>
     call(key, () => fetch('/api/employees/files', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+  const verifyDoc = (id: number, verificationStatus: 'verified' | 'rejected', rejectionReason?: string) =>
+    call(`ver-${id}`, () => fetch('/api/employees/files', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, verificationStatus, rejectionReason }),
+    }));
   const remove = async (d: EmployeeDoc) => {
     if (!(await confirm({ title: 'Delete document?', message: `"${d.fileName}" will be removed.`, confirmLabel: 'Delete', danger: true }))) return;
     call(`del-${d.id}`, () => fetch(`/api/employees/files?id=${d.id}`, { method: 'DELETE' }));
@@ -85,28 +93,74 @@ export function EmployeeDocuments({ employeeId, editable = false }: { employeeId
   const currentKind = !editable ? (kindView || kindsWithFiles[0]?.kind || '') : '';
   const kindsToShow = editable ? DOC_KINDS : DOC_KINDS.filter(k => k.kind === currentKind);
 
+  const verificationBadge = (d: EmployeeDoc) => {
+    if (d.verificationStatus === 'verified') {
+      return <StatusBadge status="verified" label="Verified" />;
+    }
+    if (d.verificationStatus === 'rejected') {
+      return <StatusBadge status="rejected" label="Rejected" />;
+    }
+    return <StatusBadge status="pending" label="Pending" />;
+  };
+
   const fileRow = (d: EmployeeDoc) => (
-    <div key={d.id} className="doc-file-row" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
-      {access && <input type="checkbox" aria-label={`Select ${d.fileName}`} checked={picked.has(d.id)} onChange={() => togglePick(d.id)} />}
-      <Icon name="file" />
-      <span style={{ color: '#334155', fontSize: 12.5, flex: 1, minWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={d.fileName}>
-        {d.fileName}
-      </span>
-      {access ? (
-        <button type="button" className="secondary-btn btn-sm" disabled={!!busy}
-          onClick={() => setVisible({ id: d.id, visible: !d.visible }, `vis-${d.id}`)}
-          title={d.visible ? 'Employee can see this. Click to hide.' : 'Hidden from employee. Click to show.'}>
-          <Icon name={d.visible ? 'eye' : 'eyeOff'} />{busy === `vis-${d.id}` ? '…' : d.visible ? 'Shown' : 'Hidden'}
-        </button>
-      ) : (
-        <StatusBadge status={d.visible ? 'shown' : 'hidden'} label={d.visible ? 'Shown to employee' : 'Hidden'} />
+    <div key={d.id} style={{ marginTop: 6 }}>
+      <div className="doc-file-row" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        {access && <input type="checkbox" aria-label={`Select ${d.fileName}`} checked={picked.has(d.id)} onChange={() => togglePick(d.id)} />}
+        <Icon name="file" />
+        <span style={{ color: '#334155', fontSize: 12.5, flex: 1, minWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={d.fileName}>
+          {d.fileName}
+        </span>
+        {verificationBadge(d)}
+        {access ? (
+          <button type="button" className="secondary-btn btn-sm" disabled={!!busy}
+            onClick={() => setVisible({ id: d.id, visible: !d.visible }, `vis-${d.id}`)}
+            title={d.visible ? 'Employee can see this. Click to hide.' : 'Hidden from employee. Click to show.'}>
+            <Icon name={d.visible ? 'eye' : 'eyeOff'} />{busy === `vis-${d.id}` ? '…' : d.visible ? 'Shown' : 'Hidden'}
+          </button>
+        ) : (
+          <StatusBadge status={d.visible ? 'shown' : 'hidden'} label={d.visible ? 'Shown to employee' : 'Hidden'} />
+        )}
+        <button type="button" className="secondary-btn btn-sm" onClick={() => window.open(fileUrl(d.fileKey), '_blank')}><Icon name="eye" />View</button>
+        <button type="button" className="secondary-btn btn-sm" aria-label="Download" onClick={() => window.open(fileUrl(d.fileKey, true), '_blank')}><Icon name="download" /></button>
+        {editable && d.verificationStatus !== 'verified' && (
+          <button type="button" className="primary-btn btn-sm" disabled={!!busy}
+            onClick={() => { setRejectingId(null); void verifyDoc(d.id, 'verified'); }}>
+            {busy === `ver-${d.id}` ? '…' : 'Verify'}
+          </button>
+        )}
+        {editable && d.verificationStatus !== 'rejected' && (
+          <button type="button" className="secondary-btn btn-sm" style={{ color: '#dc2626', borderColor: '#fecaca' }} disabled={!!busy}
+            onClick={() => { setRejectingId(rejectingId === d.id ? null : d.id); setRejectReason(d.rejectionReason || ''); }}>
+            Reject
+          </button>
+        )}
+        {editable && (
+          <button type="button" className="danger-btn outline btn-sm" disabled={!!busy} aria-label="Delete" onClick={() => remove(d)}>
+            {busy === `del-${d.id}` ? '…' : <Icon name="trash" />}
+          </button>
+        )}
+      </div>
+      {d.verificationStatus === 'rejected' && d.rejectionReason && (
+        <div style={{ marginTop: 4, fontSize: 11.5, color: '#b91c1c', paddingLeft: 24 }}>
+          Reason: {d.rejectionReason}
+        </div>
       )}
-      <button type="button" className="secondary-btn btn-sm" onClick={() => window.open(fileUrl(d.fileKey), '_blank')}><Icon name="eye" />View</button>
-      <button type="button" className="secondary-btn btn-sm" aria-label="Download" onClick={() => window.open(fileUrl(d.fileKey, true), '_blank')}><Icon name="download" /></button>
-      {editable && (
-        <button type="button" className="danger-btn outline btn-sm" disabled={!!busy} aria-label="Delete" onClick={() => remove(d)}>
-          {busy === `del-${d.id}` ? '…' : <Icon name="trash" />}
-        </button>
+      {editable && rejectingId === d.id && (
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6, paddingLeft: 24 }}>
+          <input
+            type="text"
+            placeholder="Reason for rejection (shown to employee)…"
+            value={rejectReason}
+            onChange={e => setRejectReason(e.target.value)}
+            style={{ flex: 1, height: 32, borderRadius: 6, border: '1px solid #fecaca', padding: '0 8px', fontSize: 12 }}
+          />
+          <button type="button" className="danger-btn btn-sm" disabled={!!busy}
+            onClick={async () => { await verifyDoc(d.id, 'rejected', rejectReason); setRejectingId(null); setRejectReason(''); }}>
+            Confirm reject
+          </button>
+          <button type="button" className="secondary-btn btn-sm" onClick={() => { setRejectingId(null); setRejectReason(''); }}>Cancel</button>
+        </div>
       )}
     </div>
   );
