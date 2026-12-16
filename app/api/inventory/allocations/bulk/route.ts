@@ -218,7 +218,7 @@ export async function POST(request: Request) {
   const updateResults = await runtime.DB.batch(
     ids.map(id =>
       runtime.DB.prepare(
-        `UPDATE inventory_items SET status = 'allocated', condition = ?, updated_at = ?
+        `UPDATE inventory_items SET status = 'allocated', \`condition\` = ?, updated_at = ?
           WHERE id = ? AND company_id = ? AND status = 'available'`,
       ).bind(condition, now, id, companyId),
     ),

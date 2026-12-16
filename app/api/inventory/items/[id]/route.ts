@@ -120,7 +120,7 @@ export async function PUT(request: Request, ctx: { params: Promise<{ id: string 
     `UPDATE inventory_items SET
        category_id = ?, asset_code = ?, name = ?, brand = ?, model = ?, serial_no = ?,
        purchase_date = ?, purchase_cost = ?, warranty_expiry = ?, validity_expiry = ?,
-       condition = ?, status = ?, notes = ?, updated_at = ?
+       \`condition\` = ?, status = ?, notes = ?, updated_at = ?
      WHERE id = ?`,
   ).bind(
     categoryId, assetCode, name,

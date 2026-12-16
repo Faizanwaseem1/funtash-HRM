@@ -66,6 +66,7 @@ export default function Home() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [adminProfileDropdownOpen, setAdminProfileDropdownOpen] = useState(false);
   const [adminProfileModalOpen, setAdminProfileModalOpen] = useState(false);
+  const [adminProfileTab, setAdminProfileTab] = useState<'profile' | 'settings'>('profile');
   const [supportModalOpen, setSupportModalOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [employees, setEmployees] = useState(seedEmployees);
@@ -724,6 +725,7 @@ export default function Home() {
                   type="button"
                   onClick={() => {
                     setAdminProfileDropdownOpen(false);
+                    setAdminProfileTab('profile');
                     setAdminProfileModalOpen(true);
                   }}
                   style={{
@@ -743,6 +745,32 @@ export default function Home() {
                   onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
                 >
                   My Profile
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminProfileDropdownOpen(false);
+                    setAdminProfileTab('settings');
+                    setAdminProfileModalOpen(true);
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '8px 12px',
+                    border: 'none',
+                    background: 'transparent',
+                    borderRadius: '6px',
+                    fontSize: '13px',
+                    fontWeight: 500,
+                    color: '#1e293b',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    transition: 'background 0.15s ease',
+                  }}
+                  onMouseEnter={e => (e.currentTarget.style.background = '#f1f5f9')}
+                  onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+                >
+                  Account Settings
                 </button>
 
                 {roleUser && (
@@ -896,6 +924,8 @@ export default function Home() {
         cardStyle={card}
         cardLabelStyle={cardLabel}
         cardValueStyle={cardValue}
+        initialTab={adminProfileTab}
+        flash={flash}
         onNavigateUsersAccess={() => navigate('Users & Access')}
       />
 

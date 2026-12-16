@@ -99,7 +99,7 @@ export async function POST(request: Request) {
   const res = await runtime.DB.prepare(
     `INSERT INTO inventory_items
       (company_id, category_id, asset_code, name, brand, model, serial_no, purchase_date, purchase_cost,
-       warranty_expiry, validity_expiry, condition, status, notes, created_at, updated_at)
+       warranty_expiry, validity_expiry, \`condition\`, status, notes, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(
     companyId, categoryId, assetCode, name,
