@@ -97,26 +97,107 @@ export async function POST(req: Request) {
   const companyName = compRow?.name || 'Platform';
   const planName = ent?.planName || 'Standard';
   const isPriority = ent?.planCode === 'enterprise';
+  const roleLabel = user.role === 'company_admin' ? 'Company Admin' : user.role === 'super_admin' ? 'Super Admin' : 'Employee';
+  const sentAt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Karachi',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date());
+
   const fullSubject = `${isPriority ? '[PRIORITY · Enterprise]' : `[HRM Support · ${planName}]`} ${subject}`;
   const text = [
-    `Support Request from ${adminName} <${user.email}>`,
+    `HRM Support Ticket (${planName} Plan)`,
+    `----------------------------------------`,
+    `From:    ${adminName} <${user.email}>`,
     `Company: ${companyName}`,
-    `Plan: ${planName}`,
+    `Role:    ${roleLabel}`,
+    `Date:    ${sentAt}`,
     ``,
+    `Subject: ${subject}`,
+    ``,
+    `Message:`,
     message,
   ].join('\n');
 
-  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
-<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden">
-  <div style="padding:14px 20px;background:#0f172a;color:#ffffff;font-size:13px;font-weight:700">HRM Support Request · ${esc(planName)} Plan</div>
-  <div style="padding:20px">
-    <p style="margin:0 0 8px;font-size:13px;color:#475569"><strong>From:</strong> ${esc(adminName)} (${esc(user.email)})</p>
-    <p style="margin:0 0 8px;font-size:13px;color:#475569"><strong>Company:</strong> ${esc(companyName)}</p>
-    <p style="margin:0 0 14px;font-size:13px;color:#475569"><strong>Role:</strong> ${esc(user.role)}</p>
-    <h2 style="margin:0 0 10px;font-size:16px">${esc(subject)}</h2>
-    <div style="font-size:14px;line-height:1.6;color:#334155">${esc(message).replace(/\r?\n/g, '<br>')}</div>
-  </div>
-</div></body></html>`;
+  const headerBg = isPriority
+    ? 'linear-gradient(135deg, #4c1d95 0%, #7c3aed 100%)'
+    : 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)';
+  const badgeBg = isPriority ? '#f5f3ff' : '#eff6ff';
+  const badgeColor = isPriority ? '#6d28d9' : '#1d4ed8';
+  const replyHref = `mailto:${encodeURIComponent(user.email)}?subject=${encodeURIComponent(`Re: ${subject}`)}`;
+
+  const html = `<!doctype html>
+<html>
+<body style="margin:0;padding:28px 16px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;box-shadow:0 4px 16px rgba(15,23,42,0.06);">
+    <tr>
+      <td style="padding:22px 26px;background:${headerBg};color:#ffffff;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+          <tr>
+            <td>
+              <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#cbd5e1;margin-bottom:4px;">${esc(contact.brandName)} · Support Desk</div>
+              <div style="font-size:20px;font-weight:700;line-height:1.25;">New Support Request</div>
+            </td>
+            <td align="right" style="vertical-align:middle;">
+              <span style="display:inline-block;padding:5px 12px;border-radius:999px;background:${badgeBg};color:${badgeColor};font-size:11px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;white-space:nowrap;">
+                ${isPriority ? '★ Priority · ' : ''}${esc(planName)} Plan
+              </span>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:22px 26px 8px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+          <tr>
+            <td style="padding:14px 16px;width:50%;vertical-align:top;border-bottom:1px solid #e2e8f0;">
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;margin-bottom:4px;">Sender</div>
+              <div style="font-size:14px;font-weight:700;color:#0f172a;">${esc(adminName)}</div>
+              <div style="font-size:12.5px;color:#2563eb;margin-top:2px;">${esc(user.email)}</div>
+            </td>
+            <td style="padding:14px 16px;width:50%;vertical-align:top;border-bottom:1px solid #e2e8f0;border-left:1px solid #e2e8f0;">
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;margin-bottom:4px;">Company</div>
+              <div style="font-size:14px;font-weight:700;color:#0f172a;">${esc(companyName)}</div>
+              <div style="font-size:12.5px;color:#475569;margin-top:2px;">${esc(roleLabel)}</div>
+            </td>
+          </tr>
+          <tr>
+            <td colspan="2" style="padding:10px 16px;font-size:12px;color:#64748b;">
+              Submitted on <strong style="color:#334155;">${esc(sentAt)}</strong>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:16px 26px 22px;">
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;margin-bottom:6px;">Subject</div>
+        <div style="font-size:18px;font-weight:700;color:#0f172a;margin-bottom:16px;line-height:1.35;">${esc(subject)}</div>
+
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;margin-bottom:6px;">Message</div>
+        <div style="padding:16px 18px;background:#f8fafc;border-left:4px solid #2563eb;border-radius:8px;font-size:14px;line-height:1.65;color:#1e293b;">
+          ${esc(message).replace(/\r?\n/g, '<br>')}
+        </div>
+
+        <div style="margin-top:22px;">
+          <a href="${replyHref}" style="display:inline-block;padding:11px 20px;background:#2563eb;color:#ffffff;font-size:13.5px;font-weight:700;text-decoration:none;border-radius:8px;">
+            Reply to ${esc(adminName)} →
+          </a>
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:14px 26px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:11.5px;color:#64748b;">
+        Sent from <strong>${esc(contact.brandName)} HRM Portal</strong>. Simply reply to this email to respond directly to ${esc(user.email)}.
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
 
   const fromName = `${adminName} · ${companyName}`;
   const senderCompanyId = user.companyId || contact.companyId;
