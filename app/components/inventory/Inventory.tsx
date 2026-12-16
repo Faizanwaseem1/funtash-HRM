@@ -627,7 +627,6 @@ function HistoryTable({ rows }: { rows: HistoryRow[] }) {
           ))}
         </tbody>
       </table>
-      {confirmNode}
     </div>
   );
 }
@@ -667,7 +666,6 @@ function CategoriesTable({
           ))}
         </tbody>
       </table>
-      {confirmNode}
     </div>
   );
 }
@@ -764,7 +762,6 @@ function ItemFormModal({
           })}>{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
-      {confirmNode}
     </div>
   );
 }
@@ -813,7 +810,6 @@ function AllocateModal({
           </button>
         </div>
       </div>
-      {confirmNode}
     </div>
   );
 }
@@ -861,7 +857,6 @@ function CategoryModal({
             onClick={() => onSave({ companyId, name, codePrefix, active })}>{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
-      {confirmNode}
     </div>
   );
 }

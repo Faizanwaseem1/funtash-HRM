@@ -2,6 +2,7 @@ import type { DbClient } from '@/db';
 import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
+import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 import {
   computeWeightedKpiScore,
   mapFeedbackRow,
@@ -19,6 +20,16 @@ const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 export async function GET(request: Request) {
   const auth = await requireAuthD1(request);
   if (!auth.ok) return auth.response;
+
+  if (auth.user.role !== 'super_admin') {
+    const companyId = auth.scope ?? auth.user.companyId;
+    if (companyId) {
+      const ent = await loadCompanyEntitlement(companyId);
+      if (ent && !ent.allowedPages.includes('Performance')) {
+        return NextResponse.json({ error: 'Performance requires Business or Enterprise plan.' }, { status: 403 });
+      }
+    }
+  }
 
   const q = new URL(request.url).searchParams;
   const companyFilter = auth.scope !== null ? auth.scope : (q.get('companyId') ? Number(q.get('companyId')) : null);
