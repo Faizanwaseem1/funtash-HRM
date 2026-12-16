@@ -44,7 +44,7 @@ function getInitials(name: string) {
 /** Tell the admin shell to reload the signed-in user's name/company (after editing your own login). */
 const refreshSession = () => { try { window.dispatchEvent(new Event('hrm:refresh-session')); } catch { /* ignore */ } };
 
-export function UsersAccess({ flash }: { flash: (s: string) => void }) {
+export function UsersAccess({ flash, allowCustomRoles = true }: { flash: (s: string) => void; allowCustomRoles?: boolean }) {
   const { companies } = useCompanies();
   const [users, setUsers] = useState<User[]>([]);
   const [me, setMe] = useState<Me | null>(null);
@@ -58,10 +58,11 @@ export function UsersAccess({ flash }: { flash: (s: string) => void }) {
   const [roles, setRoles] = useState<AccessRole[]>([]);
   const [allPages, setAllPages] = useState<string[]>([]);
   const loadRoles = useCallback(async () => {
+    if (!allowCustomRoles) return;
     const res = await fetch('/api/access-roles', { cache: 'no-store' });
     const data = (await res.json().catch(() => ({}))) as { roles?: AccessRole[]; pages?: string[]; error?: string };
     if (res.ok) { setRoles(data.roles || []); setAllPages(data.pages || []); }
-  }, []);
+  }, [allowCustomRoles]);
   useEffect(() => { loadRoles(); }, [loadRoles]);
 
   const load = useCallback(async () => {
@@ -138,13 +139,13 @@ export function UsersAccess({ flash }: { flash: (s: string) => void }) {
         <Tabs
           tabs={[
             { key: 'logins' as const, label: 'Logins', badge: users.length || '' },
-            { key: 'roles' as const, label: 'Roles & page access', badge: roles.length || '' },
+            ...(allowCustomRoles ? [{ key: 'roles' as const, label: 'Roles & page access', badge: roles.length || '' }] : []),
           ]}
-          value={tab}
+          value={allowCustomRoles ? tab : 'logins'}
           onChange={setTab}
         />
 
-        {tab === 'roles' ? (
+        {allowCustomRoles && tab === 'roles' ? (
           <div style={{ padding: 16 }}>
             <RolesManager roles={roles} pages={allPages} flash={flash} onChanged={(r) => { setRoles(r); load(); }} />
           </div>
@@ -253,10 +254,10 @@ export function UsersAccess({ flash }: { flash: (s: string) => void }) {
       </section>
 
       {editing && me && (
-        <EditUser user={editing} me={me} companies={companies} roles={roles} flash={flash} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); loadRoles(); }} />
+        <EditUser user={editing} me={me} companies={companies} roles={roles} allowCustomRoles={allowCustomRoles} flash={flash} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); loadRoles(); }} />
       )}
       {creating && me && (
-        <CreateUser me={me} companies={companies} employees={employees} existing={users} roles={roles} flash={flash} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); load(); loadRoles(); }} />
+        <CreateUser me={me} companies={companies} employees={employees} existing={users} roles={roles} allowCustomRoles={allowCustomRoles} flash={flash} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); load(); loadRoles(); }} />
       )}
     </div>
   );
@@ -331,8 +332,8 @@ const defaultRoleId = (roles: AccessRole[]) => String(roles.find(r => r.isSystem
 const PW_HINT = 'At least 10 characters with upper case, lower case and a number.';
 
 /* ------------------------------------------------------------------ edit */
-function EditUser({ user, me, companies, roles, flash, onClose, onSaved }: {
-  user: User; me: Me; companies: { id: number; name: string }[]; roles: AccessRole[]; flash: (s: string) => void; onClose: () => void; onSaved: () => void;
+function EditUser({ user, me, companies, roles, allowCustomRoles, flash, onClose, onSaved }: {
+  user: User; me: Me; companies: { id: number; name: string }[]; roles: AccessRole[]; allowCustomRoles: boolean; flash: (s: string) => void; onClose: () => void; onSaved: () => void;
 }) {
   const isSuper = me.role === 'super_admin';
   const self = user.id === me.id;
@@ -424,7 +425,7 @@ function EditUser({ user, me, companies, roles, flash, onClose, onSaved }: {
         Login enabled
       </label>
 
-      <AccessRoleSelect loginRole={role} value={accessRoleId} onChange={setAccessRoleId} roles={roles} />
+      {allowCustomRoles && <AccessRoleSelect loginRole={role} value={accessRoleId} onChange={setAccessRoleId} roles={roles} />}
 
       <span style={lbl}>Set a new password (optional)</span>
       <input style={ctl} type="text" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Leave empty to keep the current password" />
@@ -445,8 +446,8 @@ function EditUser({ user, me, companies, roles, flash, onClose, onSaved }: {
 }
 
 /* ------------------------------------------------------------------ create */
-function CreateUser({ me, companies, employees, existing, roles, flash, onClose, onSaved }: {
-  me: Me; companies: { id: number; name: string }[]; employees: Emp[]; existing: User[]; roles: AccessRole[]; flash: (s: string) => void; onClose: () => void; onSaved: () => void;
+function CreateUser({ me, companies, employees, existing, roles, allowCustomRoles, flash, onClose, onSaved }: {
+  me: Me; companies: { id: number; name: string }[]; employees: Emp[]; existing: User[]; roles: AccessRole[]; allowCustomRoles: boolean; flash: (s: string) => void; onClose: () => void; onSaved: () => void;
 }) {
   const isSuper = me.role === 'super_admin';
   const [email, setEmail] = useState('');
@@ -476,7 +477,7 @@ function CreateUser({ me, companies, employees, existing, roles, flash, onClose,
     try {
       const res = await apiFetch('/api/users', {
         method: 'POST',
-        body: JSON.stringify({ email, displayName, designation, role, companyId: role === 'super_admin' ? null : companyId, employeeId: employeeId || null, password, accessRoleId: role === 'super_admin' ? null : accessRoleId || null }),
+        body: JSON.stringify({ email, displayName, designation, role, companyId: role === 'super_admin' ? null : companyId, employeeId: employeeId || null, password, accessRoleId: !allowCustomRoles || role === 'super_admin' ? null : accessRoleId || null }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string; fields?: Record<string, string> };
       if (!res.ok) { if (data.fields) setFields(data.fields); throw new Error(data.error || `HTTP ${res.status}`); }
@@ -523,7 +524,7 @@ function CreateUser({ me, companies, employees, existing, roles, flash, onClose,
         </>
       )}
 
-      <AccessRoleSelect loginRole={role} value={accessRoleId} onChange={setAccessRoleId} roles={roles} />
+      {allowCustomRoles && <AccessRoleSelect loginRole={role} value={accessRoleId} onChange={setAccessRoleId} roles={roles} />}
 
       <span style={lbl}>Password</span>
       <input style={ctl} type="text" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />

@@ -4,6 +4,7 @@ import { users, loginAttempts, employees, companies } from '@/db/schema';
 import { eq, and, gte, sql } from 'drizzle-orm';
 import { verifyPassword } from '@/app/lib/auth/password';
 import { createSession, buildSessionCookie, buildCsrfCookie } from '@/app/lib/auth/session';
+import { loadAccess } from '@/app/lib/auth/access';
 
 const MAX_ATTEMPTS = 5;
 const WINDOW_MS = 15 * 60 * 1000;
@@ -100,6 +101,7 @@ export async function POST(req: NextRequest) {
     companyName = cRows[0]?.name ?? null;
   }
 
+  const access = await loadAccess({ id: user.id, role: user.role, companyId });
   const ttlSeconds = rememberMe ? 7 * 24 * 60 * 60 : null;
   const res = NextResponse.json({
     user: {
@@ -114,6 +116,7 @@ export async function POST(req: NextRequest) {
     },
     employee,
     companyName,
+    access,
   });
   res.headers.append('Set-Cookie', buildSessionCookie(token, ttlSeconds, req));
   res.headers.append('Set-Cookie', buildCsrfCookie(csrf, ttlSeconds, req));

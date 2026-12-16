@@ -128,10 +128,13 @@ export default function Home() {
   const [accessReady, setAccessReady] = useState(false);
   const roleUser = session?.role === 'employee' && (session.pages?.length ?? 0) > 0;
   const inAdminPanel = Boolean(session && (session.role === 'admin' || (roleUser && panelMode === 'admin')));
+  const canManageLogins = isSuper || (accessReady && session?.role === 'admin' && session?.subscription?.planCode === 'business');
+  const allowCustomRoles = isSuper || (accessReady && Boolean(session?.subscription?.allowedPages?.includes('Users & Access')));
   // Which pages this login may open (super admin: all). Undefined = not loaded yet (server still enforces).
   const pageAllowed = (item: string) => {
     if (isSuper) return true;
     if (!accessReady) return false;
+    if (item === 'Users & Access' && canManageLogins) return true;
     if (item === 'Video Meetings') return session?.role === 'admin' && !roleUser; // never for role users
     return session?.pages ? session.pages.includes(item) : false;
   };
@@ -918,7 +921,7 @@ export default function Home() {
           )}
           {active === 'Holidays' && <Holidays flash={flash} />}
           {active === 'Inventory' && <Inventory flash={flash} selectedCompany={selectedCompany} />}
-          {active === 'Users & Access' && pageAllowed('Users & Access') && <UsersAccess flash={flash} />}
+          {active === 'Users & Access' && pageAllowed('Users & Access') && <UsersAccess flash={flash} allowCustomRoles={allowCustomRoles} />}
           {active === 'Activity Log' && pageAllowed('Activity Log') && <ActivityLog flash={flash} />}
           </>}
         </div>

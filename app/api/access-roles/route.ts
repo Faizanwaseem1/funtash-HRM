@@ -3,13 +3,22 @@ import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/app/lib/auth/guard';
 import { PAGES } from '@/app/lib/auth/access';
+import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 
 /** Super admin only (also enforced in guard.ts). */
 async function roleAdmin(request: Request) {
   const safe = ['GET', 'HEAD'].includes(request.method.toUpperCase());
-  return requireAuth(request, { roles: ['super_admin', 'company_admin'], skipCsrf: safe });
+  const g = await requireAuth(request, { roles: ['super_admin', 'company_admin'], skipCsrf: safe });
+  if (!g.ok) return g;
+  if (g.ctx.user.role !== 'super_admin' && g.ctx.user.companyId) {
+    const ent = await loadCompanyEntitlement(g.ctx.user.companyId);
+    if (!ent?.allowedPages.includes('Users & Access')) {
+      return { ok: false as const, response: NextResponse.json({ error: 'Custom roles require the Enterprise plan.' }, { status: 403 }) };
+    }
+  }
+  return g;
 }
 
 function cleanPages(v: unknown) {

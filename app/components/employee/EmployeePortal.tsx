@@ -42,14 +42,14 @@ export function EmployeePortal({
 
   const planCode = session.subscription?.planCode?.toLowerCase() ?? null;
   const allowedPages = session.subscription?.allowedPages ?? null;
-  const hasPage = (page: string) => !allowedPages || allowedPages.includes(page);
+  const hasPage = (page: string) => Boolean(allowedPages && allowedPages.includes(page));
   const isStarter = planCode === 'starter';
   const hasAttendance = hasPage('Attendance');
   const hasLeaves = hasPage('Leave');
   const hasPayroll = hasPage('Payroll');
   const hasPerformance = hasPage('Performance');
-  const hasDocuments = !isStarter;
-  const hasLoans = !isStarter;
+  const hasDocuments = Boolean(planCode && !isStarter);
+  const hasLoans = Boolean(planCode && !isStarter);
   const hasAssets = hasPage('Inventory');
   const hasAnnouncements = hasPage('Announcements');
 

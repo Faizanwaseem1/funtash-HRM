@@ -3,7 +3,7 @@ import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { checkPasswordStrength, hashPassword } from '@/app/lib/auth/password';
 import { EMAIL_RE, ROLES, USER_SELECT, forbidden, publicUser, requireUserAdmin, type Role } from '@/app/lib/auth/users-admin';
-import { checkAdminLimit } from '@/app/lib/saas/plans';
+import { checkAdminLimit, loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 const clean = (v: unknown, max = 80) => String(v ?? '').trim().slice(0, max) || null;
@@ -13,6 +13,12 @@ export async function GET(request: Request) {
   const g = await requireUserAdmin(request);
   if (!g.ok) return g.response;
   const me = g.ctx.user;
+  if (me.role !== 'super_admin' && me.companyId) {
+    const ent = await loadCompanyEntitlement(me.companyId);
+    if (ent?.planCode === 'starter') {
+      return forbidden('Users & Access requires Business or Enterprise plan.');
+    }
+  }
   const where = me.role === 'super_admin' ? '' : " WHERE u.company_id = ? AND u.role <> 'super_admin'";
   const binds: (number)[] = [Date.now()];
   if (me.role !== 'super_admin') binds.push(Number(me.companyId ?? -1));
@@ -54,14 +60,20 @@ export async function POST(request: Request) {
   const fields: Record<string, string> = {};
   if (!EMAIL_RE.test(email)) fields.email = 'Enter a valid email.';
   if (!ROLES.includes(role)) fields.role = 'Choose a role.';
+  let canCustomRoles = me.role === 'super_admin';
   if (me.role !== 'super_admin') {
     if (role === 'super_admin') return forbidden('Only a super admin can create super admins.');
     companyId = Number(me.companyId);
+    const ent = companyId ? await loadCompanyEntitlement(companyId) : null;
+    if (ent?.planCode === 'starter') {
+      return forbidden('Users & Access requires Business or Enterprise plan.');
+    }
+    canCustomRoles = Boolean(ent?.allowedPages.includes('Users & Access'));
   }
   if (role !== 'super_admin' && !companyId) fields.companyId = 'Choose a company.';
   if (role === 'employee' && !employeeId) fields.employeeId = 'Choose which employee this login is for.';
   // Admin-panel role: required for company admins (defaults to the ready-made one), optional for employees.
-  let accessRoleId = b.accessRoleId == null || b.accessRoleId === '' ? null : Number(b.accessRoleId);
+  let accessRoleId = !canCustomRoles || b.accessRoleId == null || b.accessRoleId === '' ? null : Number(b.accessRoleId);
   if (role === 'super_admin') accessRoleId = null;
   if (accessRoleId != null && !(await db().prepare('SELECT 1 FROM access_roles WHERE id = ?').bind(accessRoleId).first())) {
     fields.accessRoleId = 'Choose a valid role.';
