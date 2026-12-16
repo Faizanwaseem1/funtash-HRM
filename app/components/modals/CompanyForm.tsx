@@ -9,11 +9,15 @@ export function CompanyForm({
   onSave,
   close,
   flash,
+  parentCompanies,
+  defaultParentCompanyId,
 }: {
   company?: CompanyItem | null;
   onSave: (c: CompanyItem) => void;
   close: () => void;
   flash: (s: string) => void;
+  parentCompanies?: { id: number | string; name: string }[];
+  defaultParentCompanyId?: number;
 }) {
   const isEditing = Boolean(company);
 
@@ -46,6 +50,7 @@ export function CompanyForm({
   });
 
   const [saving, setSaving] = useState(false);
+  const [parentCompanyId, setParentCompanyId] = useState<string>(defaultParentCompanyId ? String(defaultParentCompanyId) : '');
   const [subAdminName, setSubAdminName] = useState('');
   const [subAdminEmail, setSubAdminEmail] = useState('');
   const [subAdminPassword, setSubAdminPassword] = useState('');
@@ -83,7 +88,7 @@ export function CompanyForm({
         .toUpperCase() ||
       'CO';
 
-    const payload: CompanyItem & { subAdminName?: string; subAdminEmail?: string; subAdminPassword?: string } = {
+    const payload: CompanyItem & { parentCompanyId?: number | null; subAdminName?: string; subAdminEmail?: string; subAdminPassword?: string } = {
       id: company?.id || `COMP-${Date.now()}`,
       name: form.name.trim(),
       address: form.address.trim() || 'Not configured',
@@ -98,6 +103,7 @@ export function CompanyForm({
       isActive: form.isActive,
       isPrimary: form.isPrimary,
       employeeCount: company?.employeeCount || 0,
+      ...(!isEditing && parentCompanyId ? { parentCompanyId: Number(parentCompanyId) } : {}),
       ...(!isEditing && (subAdminEmail.trim() || subAdminPassword)
         ? {
             subAdminName: subAdminName.trim(),
@@ -271,6 +277,18 @@ export function CompanyForm({
             <option value="Inactive">Inactive</option>
           </select>
         </label>
+
+        {!isEditing && parentCompanies && parentCompanies.length > 0 && (
+          <label className="field wide">
+            <span>Parent Company (Optional — leave blank for top-level company)</span>
+            <select value={parentCompanyId} onChange={e => setParentCompanyId(e.target.value)}>
+              <option value="">None — Top-level / Head Company</option>
+              {parentCompanies.map(pc => (
+                <option key={pc.id} value={String(pc.id)}>{pc.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {!isEditing && (
           <div className="wide" style={{ marginTop: 8, padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' }}>

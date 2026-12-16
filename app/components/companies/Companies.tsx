@@ -13,19 +13,17 @@ import { Icon, RowMenu, StatusBadge, Tabs, useConfirm, usePasswordConfirm } from
 export function CompanyCard({
   company,
   onEdit,
-  onTogglePrimary,
-  onToggleStatus,
   onDelete,
-  isSuper = false,
   canDelete = false,
+  subCount = 0,
+  onViewSubcompanies,
 }: {
   company: CompanyItem;
   onEdit: (c: CompanyItem) => void;
-  onTogglePrimary: (id: number | string) => void;
-  onToggleStatus: (id: number | string) => void;
   onDelete: (c: CompanyItem) => void;
-  isSuper?: boolean;
   canDelete?: boolean;
+  subCount?: number;
+  onViewSubcompanies?: () => void;
 }) {
   const displayWebsite = company.website && company.website !== 'Not configured' ? (
     <a
@@ -81,17 +79,6 @@ export function CompanyCard({
           <h2>{company.name}</h2>
           <p>{company.address || 'Not configured'}</p>
         </div>
-        {isSuper && (
-          <RowMenu
-            label="Company options"
-            items={[
-              { label: 'Edit details', icon: 'edit', onClick: () => onEdit(company) },
-              { label: 'Set as primary', icon: 'star', onClick: () => onTogglePrimary(company.id), hidden: company.isPrimary },
-              { label: company.isActive ? 'Mark inactive' : 'Mark active', icon: 'settings', onClick: () => onToggleStatus(company.id) },
-              { label: 'Delete company', icon: 'trash', danger: true, onClick: () => onDelete(company) },
-            ]}
-          />
-        )}
       </div>
 
       <dl>
@@ -141,7 +128,16 @@ export function CompanyCard({
         ) : (
           <StatusBadge status={company.isActive ? 'active' : 'inactive'} />
         )}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          {onViewSubcompanies && (
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={onViewSubcompanies}
+            >
+              View Subcompanies{subCount > 0 ? ` (${subCount})` : ''}
+            </button>
+          )}
           {canDelete && (
             <button
               type="button"
@@ -190,6 +186,7 @@ export function Companies({
   );
   const [editingCompany, setEditingCompany] = useState<CompanyItem | null>(null);
   const [addingCompany, setAddingCompany] = useState(false);
+  const [viewingParent, setViewingParent] = useState<CompanyItem | null>(null);
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'companies' | 'branches' | 'settings'>('companies');
   const [branches, setBranches] = useState<{ id: number; name: string; address: string; fromEmployeesOnly?: boolean }[]>([]);
@@ -695,19 +692,46 @@ export function Companies({
         </div>
       )}
 
+      {viewingParent && (
+        <div className="panel" style={{ padding: '12px 16px', marginBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <button type="button" className="secondary-btn btn-sm" onClick={() => setViewingParent(null)}>
+              ← All Companies
+            </button>
+            <strong style={{ fontSize: 14, color: '#0f172a' }}>
+              Subcompanies of {viewingParent.name}
+            </strong>
+          </div>
+          {canAddCompany && (
+            <button type="button" className="primary-btn btn-sm" onClick={() => setAddingCompany(true)}>
+              <Icon name="plus" /> Add Subcompany
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="company-grid">
-        {filteredCompanies.map(comp => (
-          <CompanyCard
-            key={comp.id}
-            company={comp}
-            isSuper={isSuper}
-            canDelete={isSuper || (isEnterprise && Boolean((comp as any).parentCompanyId))}
-            onEdit={c => setEditingCompany(c)}
-            onTogglePrimary={handleTogglePrimary}
-            onToggleStatus={handleToggleStatus}
-            onDelete={handleDelete}
-          />
-        ))}
+        {filteredCompanies
+          .filter(comp => {
+            if (isSubAdmin) return true;
+            if (viewingParent) return Number((comp as any).parentCompanyId) === Number(viewingParent.id);
+            return !(comp as any).parentCompanyId;
+          })
+          .map(comp => {
+            const subCount = companies.filter(c => Number((c as any).parentCompanyId) === Number(comp.id)).length;
+            const showSubBtn = !viewingParent && !isSubAdmin && (isSuper || isEnterprise) && !(comp as any).parentCompanyId;
+            return (
+              <CompanyCard
+                key={comp.id}
+                company={comp}
+                canDelete={isSuper || (isEnterprise && Boolean((comp as any).parentCompanyId))}
+                subCount={subCount}
+                onViewSubcompanies={showSubBtn ? () => setViewingParent(comp) : undefined}
+                onEdit={c => setEditingCompany(c)}
+                onDelete={handleDelete}
+              />
+            );
+          })}
       </div>
 
       {filteredCompanies.length === 0 && (
@@ -806,6 +830,8 @@ export function Companies({
                 onSave={handleSaveCompany}
                 close={() => setAddingCompany(false)}
                 flash={flash}
+                parentCompanies={isSuper ? companies.filter(c => !(c as any).parentCompanyId) : undefined}
+                defaultParentCompanyId={viewingParent ? Number(viewingParent.id) : undefined}
               />
             </div>
           </div>

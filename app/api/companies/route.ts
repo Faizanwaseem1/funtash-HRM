@@ -80,11 +80,21 @@ export async function POST(request: Request) {
     groupParentId = user.companyId;
   }
 
-  let body: CompanyInput & { subAdminEmail?: string; subAdminPassword?: string; subAdminName?: string };
+  let body: CompanyInput & { parentCompanyId?: number | string | null; subAdminEmail?: string; subAdminPassword?: string; subAdminName?: string };
   try {
-    body = (await request.json()) as CompanyInput & { subAdminEmail?: string; subAdminPassword?: string; subAdminName?: string };
+    body = (await request.json()) as CompanyInput & { parentCompanyId?: number | string | null; subAdminEmail?: string; subAdminPassword?: string; subAdminName?: string };
   } catch {
     return NextResponse.json({ error: 'Invalid request.' }, { status: 400 });
+  }
+  if (user.role === 'super_admin' && body.parentCompanyId != null && body.parentCompanyId !== '') {
+    const pid = Number(body.parentCompanyId);
+    if (!Number.isInteger(pid) || pid < 1) return NextResponse.json({ error: 'Invalid parent company.' }, { status: 400 });
+    const pRow = await rt.DB.prepare('SELECT id, parent_company_id FROM companies WHERE id = ?')
+      .bind(pid).first<{ id: number; parent_company_id: number | null }>();
+    if (!pRow) return NextResponse.json({ error: 'Parent company not found.' }, { status: 404 });
+    if (pRow.parent_company_id != null) return NextResponse.json({ error: 'Subcompanies cannot have further subcompanies.' }, { status: 400 });
+    groupParentId = pid;
+    parentSub = await loadCompanyEntitlement(pid);
   }
   const fields = validateCompany(body, true);
   const subEmail = String(body.subAdminEmail ?? '').trim().toLowerCase();

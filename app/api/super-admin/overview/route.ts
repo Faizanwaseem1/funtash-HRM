@@ -25,7 +25,7 @@ export async function GET(req: Request) {
       db().prepare(
         `SELECT c.id AS company_id, c.name AS company_name, c.is_active AS company_active, c.parent_company_id,
                 parent.name AS parent_company_name, c.focal_person_name, c.focal_person_email,
-                s.id AS sub_id, s.status AS sub_status, s.billing_period, s.price, s.currency, s.starts_at, s.ends_at,
+                s.id AS sub_id, s.status AS sub_status, s.billing_period, s.price, s.currency, s.extra_employees, s.starts_at, s.ends_at,
                 p.id AS plan_id, p.name AS plan_name, p.code AS plan_code, p.max_employees, p.features_json,
                 (SELECT COUNT(*) FROM employees e WHERE e.company_id = c.id AND lower(e.status) NOT IN ('terminated','resigned','inactive')) AS active_employees,
                 (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id AND u.role = 'company_admin' AND u.is_active = 1) AS admin_count
@@ -65,10 +65,12 @@ export async function GET(req: Request) {
     let mrrEstimate = 0;
 
     const groupTotals = new Map<number, number>();
+    const groupExtras = new Map<number, number>();
     for (const r of subRows.results || []) {
       const cid = Number(r.company_id);
       const rootId = r.parent_company_id != null ? Number(r.parent_company_id) : cid;
       groupTotals.set(rootId, (groupTotals.get(rootId) || 0) + Number(r.active_employees ?? 0));
+      groupExtras.set(rootId, (groupExtras.get(rootId) || 0) + Math.max(0, Number(r.extra_employees ?? 0)));
     }
 
     const companies = (subRows.results || []).map(r => {
@@ -110,7 +112,9 @@ export async function GET(req: Request) {
         currency: String(r.currency || 'PKR'),
         startsAt: r.starts_at ? String(r.starts_at) : null,
         endsAt,
-        maxEmployees: Number(r.max_employees ?? 0),
+        maxEmployees: Number(r.max_employees ?? 0) > 0
+          ? Number(r.max_employees ?? 0) + (r.plan_code === 'enterprise' ? (groupExtras.get(rootId) ?? 0) : Math.max(0, Number(r.extra_employees ?? 0)))
+          : 0,
         activeEmployees: Number(r.active_employees ?? 0),
         groupActiveEmployees: groupTotals.get(rootId) ?? Number(r.active_employees ?? 0),
         parentCompanyId,

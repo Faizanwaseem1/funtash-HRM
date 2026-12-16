@@ -163,6 +163,7 @@ export async function checkEmployeeLimit(
     };
   }
   let effectiveEnt = ent;
+  let effectiveMax = ent.maxEmployees;
   let countSql = `SELECT COUNT(*) AS cnt FROM employees WHERE company_id = ? AND lower(status) NOT IN ('terminated', 'resigned', 'inactive')`;
   let countBinds: number[] = [companyId];
 
@@ -177,11 +178,26 @@ export async function checkEmployeeLimit(
       const rootEnt = await loadCompanyEntitlement(rootId);
       if (rootEnt && !rootEnt.isBlocked) effectiveEnt = rootEnt;
     }
+    const extraRow = await db()
+      .prepare(
+        `SELECT COALESCE(SUM(COALESCE(s.extra_employees, 0)), 0) AS extra_total
+           FROM companies c
+           LEFT JOIN company_subscriptions s ON s.id = (
+             SELECT s2.id FROM company_subscriptions s2 WHERE s2.company_id = c.id ORDER BY s2.id DESC LIMIT 1
+           )
+          WHERE c.id = ? OR c.parent_company_id = ?`,
+      )
+      .bind(rootId, rootId)
+      .first<{ extra_total: number }>()
+      .catch(() => null);
+    if (effectiveEnt.baseMaxEmployees > 0) {
+      effectiveMax = effectiveEnt.baseMaxEmployees + Math.max(0, Number(extraRow?.extra_total ?? effectiveEnt.extraEmployees));
+    }
     countSql = `SELECT COUNT(*) AS cnt FROM employees WHERE company_id IN (SELECT id FROM companies WHERE id = ? OR parent_company_id = ?) AND lower(status) NOT IN ('terminated', 'resigned', 'inactive')`;
     countBinds = [rootId, rootId];
   }
 
-  if (!effectiveEnt.maxEmployees || effectiveEnt.maxEmployees <= 0) {
+  if (!effectiveMax || effectiveMax <= 0) {
     return {
       allowed: true,
       current: 0,
@@ -197,9 +213,9 @@ export async function checkEmployeeLimit(
     .first<{ cnt: number }>();
   const current = Number(row?.cnt ?? 0);
   return {
-    allowed: current + additionalCount <= effectiveEnt.maxEmployees,
+    allowed: current + additionalCount <= effectiveMax,
     current,
-    max: effectiveEnt.maxEmployees,
+    max: effectiveMax,
     planName: effectiveEnt.planName,
     extraEmployeePrice: effectiveEnt.extraEmployeePrice,
     currency: effectiveEnt.currency,

@@ -2,6 +2,7 @@ import type { DbClient } from '@/db';
 import { getRuntimeEnv } from '@/app/lib/runtime';
 import { fetchFileResponse } from '@/app/lib/fileStorage';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
+import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
@@ -15,6 +16,15 @@ const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 export async function GET(request: Request) {
   const auth = await requireAuthD1(request);
   if (!auth.ok) return auth.response;
+  if (auth.user.role !== 'super_admin') {
+    const cid = auth.scope ?? auth.user.companyId;
+    if (cid) {
+      const ent = await loadCompanyEntitlement(cid);
+      if (ent?.planCode === 'starter') {
+        return new Response('Employee documents require Business or Enterprise plan.', { status: 403 });
+      }
+    }
+  }
 
   const url = new URL(request.url);
   const key = url.searchParams.get('key');

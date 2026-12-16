@@ -56,10 +56,12 @@ export async function GET(req: Request) {
 
   const today = new Date().toISOString().slice(0, 10);
   const groupTotals = new Map<number, number>();
+  const groupExtras = new Map<number, number>();
   for (const r of rows.results || []) {
     const cid = Number(r.company_id);
     const rootId = r.parent_company_id != null ? Number(r.parent_company_id) : cid;
     groupTotals.set(rootId, (groupTotals.get(rootId) || 0) + Number(r.active_employees ?? 0));
+    groupExtras.set(rootId, (groupExtras.get(rootId) || 0) + Math.max(0, Number(r.extra_employees ?? 0)));
   }
 
   const subscriptions = (rows.results || []).map(r => {
@@ -90,7 +92,9 @@ export async function GET(req: Request) {
       endsAt,
       autoRenew: Boolean(r.auto_renew),
       notes: r.notes ? String(r.notes) : '',
-      maxEmployees: Number(r.max_employees ?? 0) > 0 ? Number(r.max_employees ?? 0) + Math.max(0, Number(r.extra_employees ?? 0)) : 0,
+      maxEmployees: Number(r.max_employees ?? 0) > 0
+        ? Number(r.max_employees ?? 0) + (r.plan_code === 'enterprise' ? (groupExtras.get(rootId) ?? 0) : Math.max(0, Number(r.extra_employees ?? 0)))
+        : 0,
       baseMaxEmployees: Number(r.max_employees ?? 0),
       extraEmployees: Number(r.extra_employees ?? 0),
       extraEmployeePrice: Number(r.extra_employee_price ?? 0),
