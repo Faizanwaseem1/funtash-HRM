@@ -216,6 +216,7 @@ type PasswordConfirmOpts = {
   confirmLabel?: string;
   cancelLabel?: string;
   passwordLabel?: string;
+  passwordPlaceholder?: string;
   danger?: boolean;
 };
 
@@ -257,7 +258,7 @@ export function usePasswordConfirm(): [(o: PasswordConfirmOpts) => Promise<strin
               required
               autoFocus
               autoComplete="current-password"
-              placeholder="Super Admin password"
+              placeholder={state.passwordPlaceholder || 'Super Admin password'}
               value={password}
               onChange={e => setPassword(e.target.value)}
             />

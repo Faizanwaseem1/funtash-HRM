@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
+import type { DbClient } from '@/db';
+import { getRuntimeEnv } from '@/app/lib/runtime';
 import { requireAuth, type AuthUser } from '@/app/lib/auth/guard';
 import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
+
+const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 
 /** Users & Access page: who may manage logins, and on which accounts. */
 export const ROLES = ['super_admin', 'company_admin', 'employee'] as const;
@@ -23,10 +27,28 @@ export async function requireUserAdmin(request: Request) {
   return g;
 }
 
-/** Super admins manage everyone. Company admins manage only their own company's non-super-admin accounts. */
-export function canManage(me: AuthUser, target: { role: string; company_id: number | null }) {
+/** Company IDs this admin may manage logins for (Enterprise head admin: own + child companies; everyone else: own company only). */
+export async function managedCompanyIds(me: AuthUser): Promise<number[]> {
+  if (me.role === 'super_admin' || !me.companyId) return [];
+  const ent = await loadCompanyEntitlement(me.companyId);
+  if (ent?.planCode === 'enterprise') {
+    const self = await db().prepare('SELECT parent_company_id FROM companies WHERE id = ?')
+      .bind(me.companyId).first<{ parent_company_id: number | null }>().catch(() => null);
+    if (self?.parent_company_id == null) {
+      const children = await db().prepare('SELECT id FROM companies WHERE id = ? OR parent_company_id = ?')
+        .bind(me.companyId, me.companyId).all<{ id: number }>();
+      return (children.results || []).map(r => Number(r.id));
+    }
+  }
+  return [Number(me.companyId)];
+}
+
+/** Super admins manage everyone. Company admins manage only their own company's (or group's) non-super-admin accounts. */
+export function canManage(me: AuthUser, target: { role: string; company_id: number | null }, allowedCompanies?: number[]) {
   if (me.role === 'super_admin') return true;
-  return target.role !== 'super_admin' && target.company_id != null && Number(target.company_id) === Number(me.companyId);
+  if (target.role === 'super_admin' || target.company_id == null) return false;
+  if (allowedCompanies) return allowedCompanies.includes(Number(target.company_id));
+  return Number(target.company_id) === Number(me.companyId);
 }
 
 export function forbidden(message = 'You cannot manage this account.') {

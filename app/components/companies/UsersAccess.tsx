@@ -20,6 +20,7 @@ type User = {
   failedLoginCount: number; activeSessions: number; createdAt: number | null;
   displayName: string | null; designation: string | null;
   accessRoleId?: number | null; accessRoleName?: string | null;
+  parentCompanyId?: number | null; parentCompanyName?: string | null;
 };
 type AccessRole = { id: number; name: string; pages: string[]; isSystem: boolean; users: number; updatedAt: number | null; updatedBy: string | null };
 type Me = { id: number; role: string; companyId: number | null };
@@ -177,12 +178,15 @@ export function UsersAccess({ flash, allowCustomRoles = true }: { flash: (s: str
                     <th>Company</th>
                     <th>Status</th>
                     <th>Last Login</th>
-                    <th style={{ width: 64, textAlign: 'right' }}>Action</th>
+                    <th style={{ width: 64, textAlign: 'center' }}>Edit</th>
                   </tr>
                 </thead>
                 <tbody>
                   {shown.map(u => {
-                    const info = ROLE_INFO[u.role] || ROLE_INFO.employee;
+                    const isSubAdmin = u.role === 'company_admin' && u.parentCompanyId != null;
+                    const info = isSubAdmin
+                      ? { label: 'Sub-admin', color: '#0369a1', bg: '#e0f2fe', rights: 'Sub-company admin' }
+                      : ROLE_INFO[u.role] || ROLE_INFO.employee;
                     const locked = u.lockedUntil && u.lockedUntil > Date.now();
                     const labelName = u.displayName || u.email;
                     return (
@@ -224,7 +228,16 @@ export function UsersAccess({ flash, allowCustomRoles = true }: { flash: (s: str
                           )}
                         </td>
                         <td style={{ fontSize: 12.5, color: '#334155' }}>
-                          {u.role === 'super_admin' ? 'All companies' : u.companyName || '—'}
+                          {u.role === 'super_admin' ? 'All companies' : (
+                            <>
+                              <span>{u.companyName || '—'}</span>
+                              {u.parentCompanyId != null && u.parentCompanyName && (
+                                <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                                  Sub-company of {u.parentCompanyName}
+                                </small>
+                              )}
+                            </>
+                          )}
                         </td>
                         <td>
                           {!u.isActive ? <StatusBadge status="inactive" label="Disabled" />
@@ -232,13 +245,17 @@ export function UsersAccess({ flash, allowCustomRoles = true }: { flash: (s: str
                               : <StatusBadge status="active" />}
                         </td>
                         <td style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>{when(u.lastLoginAt)}</td>
-                        <td style={{ textAlign: 'right' }}>
-                          <RowMenu
-                            label={`Actions for ${labelName}`}
-                            items={[
-                              { label: 'Edit Login', icon: 'edit', onClick: () => setEditing(u) },
-                            ]}
-                          />
+                        <td style={{ textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            className="secondary-btn btn-sm"
+                            onClick={() => setEditing(u)}
+                            title={`Edit ${labelName}`}
+                            aria-label={`Edit ${labelName}`}
+                            style={{ padding: '6px 9px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                          >
+                            <Icon name="edit" size={14} />
+                          </button>
                         </td>
                       </tr>
                     );
@@ -316,12 +333,19 @@ function AccessRoleSelect({ loginRole, value, onChange, roles }: {
       <span style={lbl}>Admin panel role{loginRole === 'company_admin' ? '' : ' (optional)'}</span>
       <select style={ctl} value={value} onChange={e => onChange(e.target.value)}>
         {loginRole === 'employee' && <option value="">None — Employee Portal only</option>}
-        {roles.map(r => <option key={r.id} value={r.id}>{r.name}{r.isSystem ? ' (ready-made)' : ''} — {r.pages.length} page{r.pages.length === 1 ? '' : 's'}</option>)}
+        {loginRole === 'company_admin' && !roles.length && <option value="">Company admin</option>}
+        {roles.map(r => (
+          <option key={r.id} value={r.id}>
+            {r.isSystem ? r.name : `${r.name} — ${r.pages.length} page${r.pages.length === 1 ? '' : 's'}`}
+          </option>
+        ))}
       </select>
       <small style={{ color: '#64748b' }}>
         {value
           ? `Pages: ${roles.find(r => String(r.id) === value)?.pages.join(', ') || 'none'}. Own company only.`
-          : 'The employee keeps their portal and gets no admin panel.'}
+          : loginRole === 'company_admin'
+            ? 'Uses the default Company admin role for this company.'
+            : 'The employee keeps their portal and gets no admin panel.'}
       </small>
     </>
   );
@@ -341,6 +365,11 @@ function EditUser({ user, me, companies, roles, allowCustomRoles, flash, onClose
   const [designation, setDesignation] = useState(user.designation ?? '');
   const [role, setRoleState] = useState(user.role);
   const [accessRoleId, setAccessRoleId] = useState(user.accessRoleId ? String(user.accessRoleId) : user.role === 'company_admin' ? defaultRoleId(roles) : '');
+  useEffect(() => {
+    if (role === 'company_admin' && !accessRoleId && roles.length) {
+      setAccessRoleId(defaultRoleId(roles));
+    }
+  }, [role, accessRoleId, roles]);
   const setRole = (r: string) => {
     setRoleState(r);
     if (r === 'company_admin' && !accessRoleId) setAccessRoleId(defaultRoleId(roles));
@@ -504,7 +533,7 @@ function CreateUser({ me, companies, employees, existing, roles, allowCustomRole
       <span style={lbl}>Role (rights)</span>
       <RoleSelect value={role} onChange={setRole} isSuper={isSuper} />
 
-      {role !== 'super_admin' && isSuper && (
+      {role !== 'super_admin' && (isSuper || companies.length > 1) && (
         <>
           <span style={lbl}>Company</span>
           <select style={ctl} value={companyId} onChange={e => { setCompanyId(e.target.value); setEmployeeId(''); }}>

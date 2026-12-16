@@ -36,6 +36,9 @@ type OverviewData = {
     endsAt: string | null;
     maxEmployees: number;
     activeEmployees: number;
+    groupActiveEmployees?: number;
+    parentCompanyId?: number | null;
+    parentCompanyName?: string | null;
     adminCount: number;
     featuresCount: number;
   }[];
@@ -258,13 +261,22 @@ export function SuperAdminOverview({
                         {getInitials(c.companyName)}
                       </span>
                       <div style={{ minWidth: 0 }}>
-                        <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>{c.companyName}</strong>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: 12.5, color: '#0f172a' }}>{c.companyName}</strong>
+                          {c.parentCompanyId && (
+                            <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: '#eef2ff', color: '#382665', border: '1px solid #c7d2fe' }}>
+                              Sub-company{c.parentCompanyName ? ` of ${c.parentCompanyName}` : ''}
+                            </span>
+                          )}
+                        </div>
                         <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>{c.focalPersonEmail || c.focalPersonName || 'No focal contact'}</small>
                       </div>
                     </div>
                   </td>
                   <td>
-                    <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>{c.planName}</strong>
+                    <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>
+                      {c.planName}{c.parentCompanyId ? ' (Shared)' : ''}
+                    </strong>
                     <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>{c.featuresCount} modules enabled</small>
                   </td>
                   <td>
@@ -275,8 +287,23 @@ export function SuperAdminOverview({
                     <small style={{ display: 'block', fontSize: 11, color: '#64748b', textTransform: 'capitalize', marginTop: 2 }}>{c.billingPeriod}</small>
                   </td>
                   <td>
-                    <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>{c.activeEmployees}{c.maxEmployees > 0 ? ` / ${c.maxEmployees}` : ''}</strong>
-                    <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>{c.maxEmployees > 0 ? 'Quota limit' : 'Unlimited'}</small>
+                    {c.parentCompanyId ? (
+                      <>
+                        <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>
+                          {c.activeEmployees} emp here
+                        </strong>
+                        <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                          {c.groupActiveEmployees ?? c.activeEmployees}{c.maxEmployees > 0 ? ` / ${c.maxEmployees}` : ''} group total
+                        </small>
+                      </>
+                    ) : (
+                      <>
+                        <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>
+                          {c.groupActiveEmployees ?? c.activeEmployees}{c.maxEmployees > 0 ? ` / ${c.maxEmployees}` : ''}
+                        </strong>
+                        <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>{c.maxEmployees > 0 ? 'Quota limit' : 'Unlimited'}</small>
+                      </>
+                    )}
                   </td>
                   <td style={{ fontSize: 12.5, fontWeight: 600, color: '#1e293b' }}>{c.adminCount}</td>
                   <td style={{ fontSize: 12, color: '#334155', whiteSpace: 'nowrap' }}>{c.endsAt || '—'}</td>

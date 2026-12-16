@@ -162,28 +162,47 @@ export async function checkEmployeeLimit(
       currency: ent?.currency ?? 'USD',
     };
   }
-  if (!ent.maxEmployees || ent.maxEmployees <= 0) {
+  let effectiveEnt = ent;
+  let countSql = `SELECT COUNT(*) AS cnt FROM employees WHERE company_id = ? AND lower(status) NOT IN ('terminated', 'resigned', 'inactive')`;
+  let countBinds: number[] = [companyId];
+
+  if (ent.planCode === 'enterprise') {
+    const grp = await db()
+      .prepare('SELECT COALESCE(parent_company_id, id) AS root_id FROM companies WHERE id = ?')
+      .bind(companyId)
+      .first<{ root_id: number }>()
+      .catch(() => null);
+    const rootId = Number(grp?.root_id ?? companyId);
+    if (rootId !== companyId) {
+      const rootEnt = await loadCompanyEntitlement(rootId);
+      if (rootEnt && !rootEnt.isBlocked) effectiveEnt = rootEnt;
+    }
+    countSql = `SELECT COUNT(*) AS cnt FROM employees WHERE company_id IN (SELECT id FROM companies WHERE id = ? OR parent_company_id = ?) AND lower(status) NOT IN ('terminated', 'resigned', 'inactive')`;
+    countBinds = [rootId, rootId];
+  }
+
+  if (!effectiveEnt.maxEmployees || effectiveEnt.maxEmployees <= 0) {
     return {
       allowed: true,
       current: 0,
       max: 0,
-      planName: ent.planName,
-      extraEmployeePrice: ent.extraEmployeePrice,
-      currency: ent.currency,
+      planName: effectiveEnt.planName,
+      extraEmployeePrice: effectiveEnt.extraEmployeePrice,
+      currency: effectiveEnt.currency,
     };
   }
   const row = await db()
-    .prepare(`SELECT COUNT(*) AS cnt FROM employees WHERE company_id = ? AND lower(status) NOT IN ('terminated', 'resigned', 'inactive')`)
-    .bind(companyId)
+    .prepare(countSql)
+    .bind(...countBinds)
     .first<{ cnt: number }>();
   const current = Number(row?.cnt ?? 0);
   return {
-    allowed: current + additionalCount <= ent.maxEmployees,
+    allowed: current + additionalCount <= effectiveEnt.maxEmployees,
     current,
-    max: ent.maxEmployees,
-    planName: ent.planName,
-    extraEmployeePrice: ent.extraEmployeePrice,
-    currency: ent.currency,
+    max: effectiveEnt.maxEmployees,
+    planName: effectiveEnt.planName,
+    extraEmployeePrice: effectiveEnt.extraEmployeePrice,
+    currency: effectiveEnt.currency,
   };
 }
 

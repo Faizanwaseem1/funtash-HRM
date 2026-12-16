@@ -33,7 +33,6 @@ export const companies = mysqlTable('companies', {
   phone: varchar('phone', { length: 64 }).notNull(),
   website: varchar('website', { length: 255 }),
   isActive: boolean('is_active').notNull().default(true),
-  parentCompanyId: int('parent_company_id'),
   createdAt: epochMs('created_at').notNull(),
   logoUrl: varchar('logo_url', { length: 512 }),
   logoFile: varchar('logo_file', { length: 255 }),

@@ -19,18 +19,20 @@ export async function GET(req: Request) {
   const [rows, admins] = await Promise.all([
     db()
       .prepare(
-        `SELECT c.id AS company_id, c.name AS company_name, c.is_active AS company_active,
+        `SELECT c.id AS company_id, c.name AS company_name, c.is_active AS company_active, c.parent_company_id,
+                parent.name AS parent_company_name,
                 c.focal_person_name, c.focal_person_email, c.phone, c.address,
                 s.id AS sub_id, s.plan_id, s.status AS sub_status, s.billing_period, s.price, s.currency, s.extra_employees,
                 s.starts_at, s.ends_at, s.auto_renew, s.notes,
                 p.name AS plan_name, p.code AS plan_code, p.max_employees, p.extra_employee_price, p.max_branches, p.features_json,
                 (SELECT COUNT(*) FROM employees e WHERE e.company_id = c.id AND lower(e.status) NOT IN ('terminated','resigned','inactive')) AS active_employees
            FROM companies c
+           LEFT JOIN companies parent ON parent.id = c.parent_company_id
            LEFT JOIN company_subscriptions s ON s.id = (
              SELECT s2.id FROM company_subscriptions s2 WHERE s2.company_id = c.id ORDER BY s2.id DESC LIMIT 1
            )
            LEFT JOIN subscription_plans p ON p.id = s.plan_id
-          ORDER BY c.id ASC`,
+          ORDER BY COALESCE(c.parent_company_id, c.id) ASC, c.parent_company_id IS NOT NULL ASC, c.id ASC`,
       )
       .all<Record<string, unknown>>(),
     db()
@@ -53,8 +55,17 @@ export async function GET(req: Request) {
   }
 
   const today = new Date().toISOString().slice(0, 10);
+  const groupTotals = new Map<number, number>();
+  for (const r of rows.results || []) {
+    const cid = Number(r.company_id);
+    const rootId = r.parent_company_id != null ? Number(r.parent_company_id) : cid;
+    groupTotals.set(rootId, (groupTotals.get(rootId) || 0) + Number(r.active_employees ?? 0));
+  }
+
   const subscriptions = (rows.results || []).map(r => {
     const cid = Number(r.company_id);
+    const parentCompanyId = r.parent_company_id == null ? null : Number(r.parent_company_id);
+    const rootId = parentCompanyId ?? cid;
     const rawStatus = r.sub_status ? String(r.sub_status) : 'none';
     const endsAt = r.ends_at ? String(r.ends_at) : null;
     const effectiveStatus = endsAt && endsAt < today && (rawStatus === 'active' || rawStatus === 'trial') ? 'expired' : rawStatus;
@@ -85,6 +96,9 @@ export async function GET(req: Request) {
       extraEmployeePrice: Number(r.extra_employee_price ?? 0),
       maxBranches: Number(r.max_branches ?? 0),
       activeEmployees: Number(r.active_employees ?? 0),
+      groupActiveEmployees: groupTotals.get(rootId) ?? Number(r.active_employees ?? 0),
+      parentCompanyId,
+      parentCompanyName: r.parent_company_name ? String(r.parent_company_name) : null,
       features: parsePlanFeatures(r.features_json),
       admins: adminsByCompany.get(cid) || [],
     };

@@ -31,25 +31,25 @@ export function CompanyForm({
     return 'CO';
   };
 
-  const isGrape = company?.name?.toLowerCase().includes('grape');
-  const defaultOwner = isGrape ? 'hamzamalik36@gmail.com' : 'ahmadaziz764@gmail.com';
-  const defaultHr = isGrape ? 'hrgrapetechnologies@gmail.com' : 'hrfuntash@gmail.com';
-
   const [form, setForm] = useState({
     name: company?.name || '',
     address: company?.address === 'Not configured' ? '' : (company?.address || ''),
     website: company?.website === 'Not configured' ? '' : (company?.website || ''),
     phone: company?.phone === 'Not configured' ? '' : (company?.phone || ''),
     focalPersonName: company?.focalPersonName === 'Not assigned' ? '' : (company?.focalPersonName || ''),
-    focalPersonEmail: company?.focalPersonEmail || defaultHr,
-    ownerEmail: company?.ownerEmail || defaultOwner,
-    hrEmail: company?.hrEmail || defaultHr,
+    focalPersonEmail: company?.focalPersonEmail || '',
+    ownerEmail: company?.ownerEmail || '',
+    hrEmail: company?.hrEmail || '',
     logo: getInitialLogo(),
     isActive: company ? company.isActive : true,
     isPrimary: company ? Boolean(company.isPrimary) : false,
   });
 
   const [saving, setSaving] = useState(false);
+  const [subAdminName, setSubAdminName] = useState('');
+  const [subAdminEmail, setSubAdminEmail] = useState('');
+  const [subAdminPassword, setSubAdminPassword] = useState('');
+  const [showSubPass, setShowSubPass] = useState(false);
 
   const handleNameChange = (nameVal: string) => {
     const updated = { ...form, name: nameVal };
@@ -83,7 +83,7 @@ export function CompanyForm({
         .toUpperCase() ||
       'CO';
 
-    const payload: CompanyItem = {
+    const payload: CompanyItem & { subAdminName?: string; subAdminEmail?: string; subAdminPassword?: string } = {
       id: company?.id || `COMP-${Date.now()}`,
       name: form.name.trim(),
       address: form.address.trim() || 'Not configured',
@@ -98,6 +98,13 @@ export function CompanyForm({
       isActive: form.isActive,
       isPrimary: form.isPrimary,
       employeeCount: company?.employeeCount || 0,
+      ...(!isEditing && (subAdminEmail.trim() || subAdminPassword)
+        ? {
+            subAdminName: subAdminName.trim(),
+            subAdminEmail: subAdminEmail.trim().toLowerCase(),
+            subAdminPassword,
+          }
+        : {}),
     };
 
     try {
@@ -227,7 +234,7 @@ export function CompanyForm({
           <input
             type="email"
             required
-            placeholder="e.g. ahmadaziz764@gmail.com"
+            placeholder="e.g. owner@company.com"
             value={form.ownerEmail}
             onChange={e => setForm({ ...form, ownerEmail: e.target.value })}
           />
@@ -238,7 +245,7 @@ export function CompanyForm({
           <input
             type="email"
             required
-            placeholder="e.g. hrfuntash@gmail.com"
+            placeholder="e.g. hr@company.com"
             value={form.hrEmail}
             onChange={e => setForm({ ...form, hrEmail: e.target.value })}
           />
@@ -264,6 +271,50 @@ export function CompanyForm({
             <option value="Inactive">Inactive</option>
           </select>
         </label>
+
+        {!isEditing && (
+          <div className="wide" style={{ marginTop: 8, padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+            <strong style={{ fontSize: 13, color: '#0f172a', display: 'block' }}>Sub-Admin Login (Optional)</strong>
+            <p style={{ margin: '2px 0 10px', fontSize: 11.5, color: '#64748b' }}>
+              Create a login and password for the sub-admin of this company. They will only see and manage this company.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <label className="field">
+                <span>Sub-Admin Name</span>
+                <input
+                  placeholder="e.g. Ayesha Khan"
+                  value={subAdminName}
+                  onChange={e => setSubAdminName(e.target.value)}
+                />
+              </label>
+              <label className="field">
+                <span>Sub-Admin Email</span>
+                <input
+                  type="email"
+                  placeholder="e.g. admin@newcompany.com"
+                  value={subAdminEmail}
+                  onChange={e => setSubAdminEmail(e.target.value)}
+                />
+              </label>
+              <label className="field" style={{ gridColumn: '1 / -1' }}>
+                <span>Sub-Admin Password</span>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    type={showSubPass ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    placeholder="At least 10 characters with upper, lower & number"
+                    value={subAdminPassword}
+                    onChange={e => setSubAdminPassword(e.target.value)}
+                    style={{ flex: 1 }}
+                  />
+                  <button type="button" className="secondary-btn btn-sm" onClick={() => setShowSubPass(s => !s)}>
+                    {showSubPass ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+              </label>
+            </div>
+          </div>
+        )}
 
         <div className="wide" style={{ marginTop: '4px' }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12px', color: '#334155' }}>

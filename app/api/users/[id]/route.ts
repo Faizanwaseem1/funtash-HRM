@@ -2,7 +2,7 @@ import type { DbClient } from '@/db';
 import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { checkPasswordStrength, hashPassword } from '@/app/lib/auth/password';
-import { ROLES, USER_SELECT, canManage, forbidden, publicUser, requireUserAdmin, type Role } from '@/app/lib/auth/users-admin';
+import { ROLES, USER_SELECT, canManage, forbidden, managedCompanyIds, publicUser, requireUserAdmin, type Role } from '@/app/lib/auth/users-admin';
 import { checkAdminLimit, loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
@@ -21,7 +21,8 @@ export async function PATCH(request: Request, { params }: Ctx) {
   const target = await db().prepare('SELECT id, role, company_id, employee_id, is_active FROM users WHERE id = ?').bind(id)
     .first<{ id: number; role: string; company_id: number | null; employee_id: number | null; is_active: number }>();
   if (!target) return NextResponse.json({ error: 'Account not found.' }, { status: 404 });
-  if (!canManage(me, target)) return forbidden();
+  const allowedCids = me.role === 'super_admin' ? undefined : await managedCompanyIds(me);
+  if (!canManage(me, target, allowedCids)) return forbidden();
 
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const self = id === me.id;

@@ -31,6 +31,9 @@ type SubRow = {
   extraEmployeePrice: number;
   maxBranches: number;
   activeEmployees: number;
+  groupActiveEmployees?: number;
+  parentCompanyId?: number | null;
+  parentCompanyName?: string | null;
   admins: { id: number; email: string; displayName: string | null; isActive: boolean }[];
 };
 
@@ -688,7 +691,8 @@ export function SubscriptionsBilling({
               </thead>
               <tbody>
                 {filteredSubs.map(s => {
-                  const pct = s.maxEmployees > 0 ? Math.min(100, Math.round((s.activeEmployees / s.maxEmployees) * 100)) : 0;
+                  const usedForBar = s.groupActiveEmployees ?? s.activeEmployees;
+                  const pct = s.maxEmployees > 0 ? Math.min(100, Math.round((usedForBar / s.maxEmployees) * 100)) : 0;
                   const barColor = pct >= 95 ? '#dc2626' : pct >= 80 ? '#d97706' : '#382665';
                   return (
                     <tr key={s.companyId}>
@@ -712,7 +716,14 @@ export function SubscriptionsBilling({
                             {getInitials(s.companyName)}
                           </span>
                           <div style={{ minWidth: 0 }}>
-                            <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a', lineHeight: 1.3 }}>{s.companyName}</strong>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: 12.5, color: '#0f172a', lineHeight: 1.3 }}>{s.companyName}</strong>
+                              {s.parentCompanyId && (
+                                <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: '#eef2ff', color: '#382665', border: '1px solid #c7d2fe' }}>
+                                  Sub-company{s.parentCompanyName ? ` of ${s.parentCompanyName}` : ''}
+                                </span>
+                              )}
+                            </div>
                             <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>{s.focalPersonEmail || s.phone || 'No contact info'}</small>
                           </div>
                         </div>
@@ -759,10 +770,20 @@ export function SubscriptionsBilling({
                       </td>
                       <td>
                         <div style={{ minWidth: 165 }}>
-                          <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>{s.planName || 'No Plan'}</strong>
+                          <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>
+                            {s.planName || 'No Plan'}{s.parentCompanyId ? ' (Shared)' : ''}
+                          </strong>
                           <small style={{ display: 'block', fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                            {s.activeEmployees}{s.maxEmployees > 0 ? ` / ${s.maxEmployees}` : ''} emp
-                            {s.extraEmployees > 0 ? ` (+${s.extraEmployees} paid)` : ''} · {s.maxBranches > 0 ? `${s.maxBranches} branch${s.maxBranches === 1 ? '' : 'es'}` : 'Unlimited branches'}
+                            {s.parentCompanyId ? (
+                              <>
+                                {s.activeEmployees} emp here · {s.groupActiveEmployees ?? s.activeEmployees}{s.maxEmployees > 0 ? ` / ${s.maxEmployees}` : ''} group total
+                              </>
+                            ) : (
+                              <>
+                                {s.groupActiveEmployees ?? s.activeEmployees}{s.maxEmployees > 0 ? ` / ${s.maxEmployees}` : ''} emp
+                                {s.extraEmployees > 0 ? ` (+${s.extraEmployees} paid)` : ''} · {s.maxBranches > 0 ? `${s.maxBranches} branch${s.maxBranches === 1 ? '' : 'es'}` : 'Unlimited branches'}
+                              </>
+                            )}
                           </small>
                           {s.maxEmployees > 0 && (
                             <div style={{ marginTop: 5, height: 4, width: 120, background: '#e2e8f0', borderRadius: 99, overflow: 'hidden' }}>

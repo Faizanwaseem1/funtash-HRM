@@ -16,12 +16,16 @@ export function CompanyCard({
   onTogglePrimary,
   onToggleStatus,
   onDelete,
+  isSuper = false,
+  canDelete = false,
 }: {
   company: CompanyItem;
   onEdit: (c: CompanyItem) => void;
   onTogglePrimary: (id: number | string) => void;
   onToggleStatus: (id: number | string) => void;
   onDelete: (c: CompanyItem) => void;
+  isSuper?: boolean;
+  canDelete?: boolean;
 }) {
   const displayWebsite = company.website && company.website !== 'Not configured' ? (
     <a
@@ -77,15 +81,17 @@ export function CompanyCard({
           <h2>{company.name}</h2>
           <p>{company.address || 'Not configured'}</p>
         </div>
-        <RowMenu
-          label="Company options"
-          items={[
-            { label: 'Edit details', icon: 'edit', onClick: () => onEdit(company) },
-            { label: 'Set as primary', icon: 'star', onClick: () => onTogglePrimary(company.id), hidden: company.isPrimary },
-            { label: company.isActive ? 'Mark inactive' : 'Mark active', icon: 'settings', onClick: () => onToggleStatus(company.id) },
-            { label: 'Delete company', icon: 'trash', danger: true, onClick: () => onDelete(company) },
-          ]}
-        />
+        {isSuper && (
+          <RowMenu
+            label="Company options"
+            items={[
+              { label: 'Edit details', icon: 'edit', onClick: () => onEdit(company) },
+              { label: 'Set as primary', icon: 'star', onClick: () => onTogglePrimary(company.id), hidden: company.isPrimary },
+              { label: company.isActive ? 'Mark inactive' : 'Mark active', icon: 'settings', onClick: () => onToggleStatus(company.id) },
+              { label: 'Delete company', icon: 'trash', danger: true, onClick: () => onDelete(company) },
+            ]}
+          />
+        )}
       </div>
 
       <dl>
@@ -135,13 +141,24 @@ export function CompanyCard({
         ) : (
           <StatusBadge status={company.isActive ? 'active' : 'inactive'} />
         )}
-        <button
-          type="button"
-          className="secondary-btn"
-          onClick={() => onEdit(company)}
-        >
-          Edit details
-        </button>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {canDelete && (
+            <button
+              type="button"
+              className="danger-btn outline"
+              onClick={() => onDelete(company)}
+            >
+              Delete
+            </button>
+          )}
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={() => onEdit(company)}
+          >
+            Edit details
+          </button>
+        </div>
       </footer>
     </article>
   );
@@ -368,6 +385,10 @@ export function Companies({
       title: `Delete "${comp.name}"?`,
       message: 'This company is permanently removed from HRM.',
       confirmLabel: 'Delete Company',
+      ...(isSuper ? {} : {
+        passwordLabel: 'Enter your Admin password to confirm',
+        passwordPlaceholder: 'Admin password',
+      }),
       danger: true,
     });
     if (!password) return;
@@ -417,6 +438,9 @@ export function Companies({
   const totalEmployees = companies.reduce((acc, c) => acc + (c.employeeCount || 0), 0);
   const activeCount = companies.filter(c => c.isActive).length;
 
+  const isSubAdmin = !isSuper && companies.length > 0 && companies.every(c => (c as any).parentCompanyId != null);
+  const canAddCompany = isSuper || (isEnterprise && !isSubAdmin);
+
   return (
     <>
       <PageHeader
@@ -424,7 +448,7 @@ export function Companies({
         title="Companies"
         desc="Manage legal entities, offices and company focal persons."
       >
-        {(isSuper || isEnterprise) && (
+        {canAddCompany && (
           <button
             type="button"
             className="primary-btn"
@@ -676,6 +700,8 @@ export function Companies({
           <CompanyCard
             key={comp.id}
             company={comp}
+            isSuper={isSuper}
+            canDelete={isSuper || (isEnterprise && Boolean((comp as any).parentCompanyId))}
             onEdit={c => setEditingCompany(c)}
             onTogglePrimary={handleTogglePrimary}
             onToggleStatus={handleToggleStatus}

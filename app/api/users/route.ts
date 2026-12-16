@@ -2,7 +2,7 @@ import type { DbClient } from '@/db';
 import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { checkPasswordStrength, hashPassword } from '@/app/lib/auth/password';
-import { EMAIL_RE, ROLES, USER_SELECT, forbidden, publicUser, requireUserAdmin, type Role } from '@/app/lib/auth/users-admin';
+import { EMAIL_RE, ROLES, USER_SELECT, forbidden, managedCompanyIds, publicUser, requireUserAdmin, type Role } from '@/app/lib/auth/users-admin';
 import { checkAdminLimit, loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
@@ -19,18 +19,25 @@ export async function GET(request: Request) {
       return forbidden('Users & Access requires Business or Enterprise plan.');
     }
   }
-  const where = me.role === 'super_admin' ? '' : " WHERE u.company_id = ? AND u.role <> 'super_admin'";
+  const allowedCids = me.role === 'super_admin' ? [] : await managedCompanyIds(me);
+  const where = me.role === 'super_admin'
+    ? ''
+    : ` WHERE u.company_id IN (${allowedCids.length ? allowedCids.map(() => '?').join(',') : '-1'}) AND u.role <> 'super_admin'`;
   const binds: (number)[] = [Date.now()];
-  if (me.role !== 'super_admin') binds.push(Number(me.companyId ?? -1));
+  if (me.role !== 'super_admin' && allowedCids.length) binds.push(...allowedCids);
   const rows = await db().prepare(`${USER_SELECT}${where} ORDER BY CASE u.role WHEN 'super_admin' THEN 0 WHEN 'company_admin' THEN 1 ELSE 2 END, u.email`)
     .bind(...binds).all<Record<string, unknown>>();
 
   // Display name + designation (0021_user_profile)
   // Display name + designation (0021_user_profile) and admin-panel role (0028_access_roles)
   const extra = await db().prepare(
-    `SELECT u.id, u.display_name, u.designation, u.access_role_id, r.name AS access_role_name
-       FROM users u LEFT JOIN access_roles r ON r.id = u.access_role_id`,
-  ).all<{ id: number; display_name: string | null; designation: string | null; access_role_id: number | null; access_role_name: string | null }>();
+    `SELECT u.id, u.display_name, u.designation, u.access_role_id, r.name AS access_role_name,
+            c.parent_company_id, pc.name AS parent_company_name
+       FROM users u
+       LEFT JOIN access_roles r ON r.id = u.access_role_id
+       LEFT JOIN companies c ON c.id = u.company_id
+       LEFT JOIN companies pc ON pc.id = c.parent_company_id`,
+  ).all<{ id: number; display_name: string | null; designation: string | null; access_role_id: number | null; access_role_name: string | null; parent_company_id: number | null; parent_company_name: string | null }>();
   const byId = new Map(extra.results.map(r => [Number(r.id), r]));
 
   const list = rows.results.map(r => {
@@ -39,6 +46,8 @@ export async function GET(request: Request) {
     return {
       ...u, displayName: x?.display_name ?? null, designation: x?.designation ?? null,
       accessRoleId: x?.access_role_id == null ? null : Number(x.access_role_id), accessRoleName: x?.access_role_name ?? null,
+      parentCompanyId: x?.parent_company_id == null ? null : Number(x.parent_company_id),
+      parentCompanyName: x?.parent_company_name ?? null,
     };
   });
   return NextResponse.json({ users: list, me: { id: me.id, role: me.role, companyId: me.companyId } });
@@ -63,7 +72,8 @@ export async function POST(request: Request) {
   let canCustomRoles = me.role === 'super_admin';
   if (me.role !== 'super_admin') {
     if (role === 'super_admin') return forbidden('Only a super admin can create super admins.');
-    companyId = Number(me.companyId);
+    const allowedCids = await managedCompanyIds(me);
+    companyId = companyId && allowedCids.includes(companyId) ? companyId : Number(me.companyId);
     const ent = companyId ? await loadCompanyEntitlement(companyId) : null;
     if (ent?.planCode === 'starter') {
       return forbidden('Users & Access requires Business or Enterprise plan.');

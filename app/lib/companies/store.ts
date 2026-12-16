@@ -26,7 +26,7 @@ export function initialsOf(name: string) {
 }
 
 export const COMPANY_SELECT = `SELECT c.id, c.name, c.address, c.logo_key, c.logo_url, c.focal_person_name, c.focal_person_email,
-  c.phone, c.website, c.is_active, c.created_at, c.updated_by, c.updated_at,
+  c.phone, c.website, c.parent_company_id, c.is_active, c.created_at, c.updated_by, c.updated_at,
   (SELECT COUNT(*) FROM employees e WHERE e.company_id = c.id) AS employee_count
   FROM companies c`;
 
@@ -50,6 +50,7 @@ export function publicCompany(r: Record<string, unknown>, primaryId: number | nu
     phone: String(r.phone || ''),
     website: website === 'Not configured' ? '' : website,
     isActive: Boolean(Number(r.is_active ?? 1)),
+    parentCompanyId: r.parent_company_id == null ? null : Number(r.parent_company_id),
     isPrimary: primaryId != null && Number(r.id) === primaryId,
     createdAt: r.created_at == null ? null : Number(r.created_at),
     updatedBy: r.updated_by ? String(r.updated_by) : null,

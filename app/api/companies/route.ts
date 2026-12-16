@@ -1,15 +1,16 @@
 import { NextResponse } from 'next/server';
-import { verifyPassword } from '@/app/lib/auth/password';
+import { checkPasswordStrength, hashPassword, verifyPassword } from '@/app/lib/auth/password';
+import { EMAIL_RE } from '@/app/lib/auth/users-admin';
 import {
   COMPANY_SELECT, canEditCompany, companyRuntime as rt, forbid, initialsOf, publicCompany, requireCompanyUser,
   validateCompany, type CompanyInput,
 } from '@/app/lib/companies/store';
 import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
-async function rootGroupId(companyId: number): Promise<number> {
-  const row = await rt.DB.prepare('SELECT id, parent_company_id FROM companies WHERE id = ?')
-    .bind(companyId).first<{ id: number; parent_company_id: number | null }>().catch(() => null);
-  return row?.parent_company_id ? Number(row.parent_company_id) : companyId;
+async function companyParentId(companyId: number): Promise<number | null> {
+  const row = await rt.DB.prepare('SELECT parent_company_id FROM companies WHERE id = ?')
+    .bind(companyId).first<{ parent_company_id: number | null }>().catch(() => null);
+  return row?.parent_company_id == null ? null : Number(row.parent_company_id);
 }
 
 const PRIMARY_KEY = 'primary_company_id';
@@ -40,10 +41,10 @@ export async function GET(request: Request) {
       rows = await rt.DB.prepare(COMPANY_SELECT + ' ORDER BY c.id').all<Record<string, unknown>>();
     } else if (user.role === 'company_admin' && user.companyId) {
       const ent = await loadCompanyEntitlement(user.companyId);
-      if (ent?.planCode === 'enterprise') {
-        const rootId = await rootGroupId(user.companyId);
+      const parentId = await companyParentId(user.companyId);
+      if (ent?.planCode === 'enterprise' && parentId == null) {
         rows = await rt.DB.prepare(COMPANY_SELECT + ' WHERE (c.id = ? OR c.parent_company_id = ?) ORDER BY c.id')
-          .bind(rootId, rootId).all<Record<string, unknown>>();
+          .bind(user.companyId, user.companyId).all<Record<string, unknown>>();
       } else {
         rows = await rt.DB.prepare(COMPANY_SELECT + ' WHERE c.id = ? ORDER BY c.id').bind(user.companyId).all<Record<string, unknown>>();
       }
@@ -72,21 +73,39 @@ export async function POST(request: Request) {
     if (parentSub?.planCode !== 'enterprise' || parentSub.isBlocked) {
       return forbid('Adding multiple companies under one group requires an active Enterprise plan.');
     }
-    groupParentId = await rootGroupId(user.companyId);
+    const parentId = await companyParentId(user.companyId);
+    if (parentId != null) {
+      return forbid('Sub-admins cannot add companies. Only the head company admin can add group companies.');
+    }
+    groupParentId = user.companyId;
   }
 
-  let body: CompanyInput;
+  let body: CompanyInput & { subAdminEmail?: string; subAdminPassword?: string; subAdminName?: string };
   try {
-    body = (await request.json()) as CompanyInput;
+    body = (await request.json()) as CompanyInput & { subAdminEmail?: string; subAdminPassword?: string; subAdminName?: string };
   } catch {
     return NextResponse.json({ error: 'Invalid request.' }, { status: 400 });
   }
   const fields = validateCompany(body, true);
+  const subEmail = String(body.subAdminEmail ?? '').trim().toLowerCase();
+  const subPass = String(body.subAdminPassword ?? '');
+  const subName = String(body.subAdminName ?? '').trim().slice(0, 80);
+  if (subEmail || subPass) {
+    if (!EMAIL_RE.test(subEmail)) fields.subAdminEmail = 'Enter a valid sub-admin email.';
+    const pwCheck = checkPasswordStrength(subPass);
+    if (!pwCheck.ok) fields.subAdminPassword = pwCheck.reason || 'Password must be at least 10 characters with upper, lower, and a number.';
+  }
   if (Object.keys(fields).length) return NextResponse.json({ error: 'Please correct the highlighted fields.', fields }, { status: 400 });
 
   const name = String(body.name).trim();
   const clash = await rt.DB.prepare('SELECT id FROM companies WHERE lower(name) = lower(?)').bind(name).first();
   if (clash) return NextResponse.json({ error: `A company named "${name}" already exists.`, fields: { name: 'This name is already used.' } }, { status: 409 });
+  if (subEmail) {
+    const emailUsed = await rt.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(subEmail).first();
+    if (emailUsed) {
+      return NextResponse.json({ error: 'A login with this sub-admin email already exists.', fields: { subAdminEmail: 'Already used.' } }, { status: 409 });
+    }
+  }
 
   const now = Date.now();
   const result = await rt.DB.prepare(
@@ -127,6 +146,14 @@ export async function POST(request: Request) {
     ).run().catch(() => {});
   }
   if (body.isPrimary === true && user.role === 'super_admin') await setPrimary(id);
+  if (subEmail && subPass) {
+    const sysRole = await rt.DB.prepare('SELECT id FROM access_roles WHERE is_system = 1 ORDER BY id LIMIT 1').first<{ id: number }>();
+    const pwHash = await hashPassword(subPass);
+    await rt.DB.prepare(
+      `INSERT INTO users (email, password_hash, role, company_id, access_role_id, display_name, designation, is_active, must_change_password, created_at, updated_at)
+       VALUES (?, ?, 'company_admin', ?, ?, ?, 'Company Admin', 1, 0, ?, ?)`,
+    ).bind(subEmail, pwHash, id, sysRole ? Number(sysRole.id) : null, subName || null, now, now).run();
+  }
   const row = await rt.DB.prepare(COMPANY_SELECT + ' WHERE c.id = ?').bind(id).first<Record<string, unknown>>();
   return NextResponse.json({ success: true, id, company: row ? publicCompany(row, await primaryCompanyId()) : null }, { status: 201 });
 }
@@ -151,11 +178,11 @@ export async function PUT(request: Request) {
   let allowedEdit = canEditCompany(user, id);
   if (!allowedEdit && user.role === 'company_admin' && user.companyId) {
     const ent = await loadCompanyEntitlement(user.companyId);
-    if (ent?.planCode === 'enterprise') {
-      const rootId = await rootGroupId(user.companyId);
+    const parentId = await companyParentId(user.companyId);
+    if (ent?.planCode === 'enterprise' && parentId == null) {
       const target = await rt.DB.prepare('SELECT id, parent_company_id FROM companies WHERE id = ?')
         .bind(id).first<{ id: number; parent_company_id: number | null }>();
-      if (target && (Number(target.id) === rootId || Number(target.parent_company_id) === rootId)) {
+      if (target && (Number(target.id) === user.companyId || Number(target.parent_company_id) === user.companyId)) {
         allowedEdit = true;
       }
     }
@@ -221,27 +248,44 @@ export async function PUT(request: Request) {
   return NextResponse.json({ success: true, message: primaryNote || undefined, company: row ? publicCompany(row, await primaryCompanyId()) : null });
 }
 
-/** DELETE /api/companies?id=… — super admin only, and only for a company with no people or history. */
+/** DELETE /api/companies?id=… — super admin, or enterprise head admin deleting a child company in their group. */
 export async function DELETE(request: Request) {
   const guard = await requireCompanyUser(request);
   if (!guard.ok) return guard.response;
-  if (guard.ctx.user.role !== 'super_admin') return forbid('Only a super admin can delete companies.');
+  const user = guard.ctx.user;
+  const isSuper = user.role === 'super_admin';
+  let isEnterpriseHead = false;
+  if (!isSuper) {
+    if (user.role === 'company_admin' && user.companyId) {
+      const ent = await loadCompanyEntitlement(user.companyId);
+      const parentId = await companyParentId(user.companyId);
+      if (ent?.planCode === 'enterprise' && !ent.isBlocked && parentId == null) {
+        isEnterpriseHead = true;
+      }
+    }
+    if (!isEnterpriseHead) return forbid('Only a super admin or Enterprise head admin can delete child companies.');
+  }
 
   const id = Number(new URL(request.url).searchParams.get('id'));
   if (!Number.isInteger(id) || id < 1) return NextResponse.json({ error: 'Company id is required.' }, { status: 400 });
 
+  const company = await rt.DB.prepare('SELECT id, name, parent_company_id FROM companies WHERE id = ?').bind(id)
+    .first<{ id: number; name: string; parent_company_id: number | null }>();
+  if (!company) return NextResponse.json({ error: 'Company not found.' }, { status: 404 });
+  if (!isSuper && Number(company.parent_company_id) !== Number(user.companyId)) {
+    return forbid('You can only delete child companies created under your group.');
+  }
+
   const body = (await request.json().catch(() => ({}))) as { password?: string };
   const password = String(body.password || '');
   if (!password) {
-    return NextResponse.json({ error: 'Super Admin password is required to delete a company.', requiresPassword: true }, { status: 400 });
+    return NextResponse.json({ error: 'Your password is required to delete a company.', requiresPassword: true }, { status: 400 });
   }
   const adminRow = await rt.DB.prepare('SELECT password_hash FROM users WHERE id = ?').bind(guard.ctx.user.id).first<{ password_hash: string | null }>();
   if (!adminRow?.password_hash || !(await verifyPassword(password, adminRow.password_hash))) {
     return NextResponse.json({ error: 'Incorrect password. Company was not deleted.' }, { status: 403 });
   }
 
-  const company = await rt.DB.prepare('SELECT id, name FROM companies WHERE id = ?').bind(id).first<{ id: number; name: string }>();
-  if (!company) return NextResponse.json({ error: 'Company not found.' }, { status: 404 });
   if ((await primaryCompanyId()) === id) {
     return NextResponse.json({ error: `"${company.name}" is the primary company. Make another company primary first.` }, { status: 409 });
   }
