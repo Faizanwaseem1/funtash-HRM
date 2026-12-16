@@ -68,7 +68,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
        WHERE id = ? AND returned_at IS NULL`,
     ).bind(returnedAt, auth.user.id, condition, reason, detail, notes, id),
     runtime.DB.prepare(
-      `UPDATE inventory_items SET status = ?, condition = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE inventory_items SET status = ?, \`condition\` = ?, updated_at = ? WHERE id = ?`,
     ).bind(newStatus, condition, now, alloc.item_id),
   ]);
 

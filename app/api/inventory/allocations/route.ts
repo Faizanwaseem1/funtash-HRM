@@ -150,7 +150,7 @@ export async function POST(request: Request) {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(itemId, employeeId, item.company_id, allocatedAt, auth.user.id, condition, expected || null, notes, now),
       runtime.DB.prepare(
-        `UPDATE inventory_items SET status = 'allocated', condition = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE inventory_items SET status = 'allocated', \`condition\` = ?, updated_at = ? WHERE id = ?`,
       ).bind(condition, now, itemId),
     ]);
   } catch (e) {
