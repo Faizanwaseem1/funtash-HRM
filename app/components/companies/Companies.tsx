@@ -154,6 +154,7 @@ export function Companies({
   openModal,
   flash: externalFlash,
   isSuper = false,
+  isEnterprise = false,
   hasReports = true,
   isStarter = false,
 }: {
@@ -163,6 +164,7 @@ export function Companies({
   openModal: (m: Modal) => void;
   flash?: (s: string) => void;
   isSuper?: boolean;
+  isEnterprise?: boolean;
   hasReports?: boolean;
   isStarter?: boolean;
 }) {
@@ -422,7 +424,7 @@ export function Companies({
         title="Companies"
         desc="Manage legal entities, offices and company focal persons."
       >
-        {isSuper && (
+        {(isSuper || isEnterprise) && (
           <button
             type="button"
             className="primary-btn"

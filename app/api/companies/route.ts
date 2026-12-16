@@ -4,6 +4,13 @@ import {
   COMPANY_SELECT, canEditCompany, companyRuntime as rt, forbid, initialsOf, publicCompany, requireCompanyUser,
   validateCompany, type CompanyInput,
 } from '@/app/lib/companies/store';
+import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
+
+async function rootGroupId(companyId: number): Promise<number> {
+  const row = await rt.DB.prepare('SELECT id, parent_company_id FROM companies WHERE id = ?')
+    .bind(companyId).first<{ id: number; parent_company_id: number | null }>().catch(() => null);
+  return row?.parent_company_id ? Number(row.parent_company_id) : companyId;
+}
 
 const PRIMARY_KEY = 'primary_company_id';
 
@@ -22,15 +29,27 @@ async function setPrimary(id: number) {
     .bind(PRIMARY_KEY, String(id)).run();
 }
 
-/** GET /api/companies — super admins see all companies; everyone else sees only their own. */
+/** GET /api/companies — super admins see all companies; enterprise admins see their group; others see only their own. */
 export async function GET(request: Request) {
   const guard = await requireCompanyUser(request);
   if (!guard.ok) return guard.response;
   const user = guard.ctx.user;
   try {
-    const rows = user.role === 'super_admin'
-      ? await rt.DB.prepare(COMPANY_SELECT + ' ORDER BY c.id').all<Record<string, unknown>>()
-      : await rt.DB.prepare(COMPANY_SELECT + ' WHERE c.id = ? ORDER BY c.id').bind(user.companyId ?? -1).all<Record<string, unknown>>();
+    let rows;
+    if (user.role === 'super_admin') {
+      rows = await rt.DB.prepare(COMPANY_SELECT + ' ORDER BY c.id').all<Record<string, unknown>>();
+    } else if (user.role === 'company_admin' && user.companyId) {
+      const ent = await loadCompanyEntitlement(user.companyId);
+      if (ent?.planCode === 'enterprise') {
+        const rootId = await rootGroupId(user.companyId);
+        rows = await rt.DB.prepare(COMPANY_SELECT + ' WHERE (c.id = ? OR c.parent_company_id = ?) ORDER BY c.id')
+          .bind(rootId, rootId).all<Record<string, unknown>>();
+      } else {
+        rows = await rt.DB.prepare(COMPANY_SELECT + ' WHERE c.id = ? ORDER BY c.id').bind(user.companyId).all<Record<string, unknown>>();
+      }
+    } else {
+      rows = await rt.DB.prepare(COMPANY_SELECT + ' WHERE c.id = ? ORDER BY c.id').bind(user.companyId ?? -1).all<Record<string, unknown>>();
+    }
     const primary = await primaryCompanyId();
     return NextResponse.json({ companies: rows.results.map(r => publicCompany(r, primary)) });
   } catch (error) {
@@ -38,11 +57,23 @@ export async function GET(request: Request) {
   }
 }
 
-/** POST /api/companies — create a company (super admin only). */
+/** POST /api/companies — create a company (super admin, or enterprise admin under their own group). */
 export async function POST(request: Request) {
   const guard = await requireCompanyUser(request);
   if (!guard.ok) return guard.response;
-  if (guard.ctx.user.role !== 'super_admin') return forbid('Only a super admin can add companies.');
+  const user = guard.ctx.user;
+  let groupParentId: number | null = null;
+  let parentSub: Awaited<ReturnType<typeof loadCompanyEntitlement>> = null;
+  if (user.role !== 'super_admin') {
+    if (user.role !== 'company_admin' || !user.companyId) {
+      return forbid('Only a super admin or Enterprise group admin can add companies.');
+    }
+    parentSub = await loadCompanyEntitlement(user.companyId);
+    if (parentSub?.planCode !== 'enterprise' || parentSub.isBlocked) {
+      return forbid('Adding multiple companies under one group requires an active Enterprise plan.');
+    }
+    groupParentId = await rootGroupId(user.companyId);
+  }
 
   let body: CompanyInput;
   try {
@@ -59,8 +90,8 @@ export async function POST(request: Request) {
 
   const now = Date.now();
   const result = await rt.DB.prepare(
-    `INSERT INTO companies (name, address, logo_key, logo_url, focal_person_name, focal_person_email, phone, website, is_active, created_at, updated_by, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO companies (name, address, logo_key, logo_url, focal_person_name, focal_person_email, phone, website, parent_company_id, is_active, created_at, updated_by, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(
     name,
     String(body.address ?? '').trim(),
@@ -70,6 +101,7 @@ export async function POST(request: Request) {
     String(body.focalPersonEmail ?? '').trim().toLowerCase(),
     String(body.phone ?? '').trim(),
     String(body.website ?? '').trim() || null,
+    groupParentId,
     body.isActive === false ? 0 : 1,
     now,
     guard.ctx.user.email,
@@ -77,7 +109,24 @@ export async function POST(request: Request) {
   ).run();
 
   const id = Number(result.meta.last_row_id);
-  if (body.isPrimary === true) await setPrimary(id);
+  if (groupParentId && parentSub?.planId) {
+    await rt.DB.prepare(
+      `INSERT INTO company_subscriptions (company_id, plan_id, status, billing_period, price, currency, extra_employees, starts_at, ends_at, auto_renew, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?, 1, ?, ?, ?)`,
+    ).bind(
+      id,
+      parentSub.planId,
+      parentSub.status === 'trial' ? 'trial' : 'active',
+      parentSub.billingPeriod || 'monthly',
+      parentSub.currency || 'USD',
+      parentSub.startsAt || new Date().toISOString().slice(0, 10),
+      parentSub.endsAt || new Date().toISOString().slice(0, 10),
+      `Enterprise group company under company #${groupParentId}`,
+      now,
+      now,
+    ).run().catch(() => {});
+  }
+  if (body.isPrimary === true && user.role === 'super_admin') await setPrimary(id);
   const row = await rt.DB.prepare(COMPANY_SELECT + ' WHERE c.id = ?').bind(id).first<Record<string, unknown>>();
   return NextResponse.json({ success: true, id, company: row ? publicCompany(row, await primaryCompanyId()) : null }, { status: 201 });
 }
@@ -99,7 +148,19 @@ export async function PUT(request: Request) {
   }
   const id = Number(body.id);
   if (!Number.isInteger(id) || id < 1) return NextResponse.json({ error: 'Company id is required.' }, { status: 400 });
-  if (!canEditCompany(user, id)) return forbid();
+  let allowedEdit = canEditCompany(user, id);
+  if (!allowedEdit && user.role === 'company_admin' && user.companyId) {
+    const ent = await loadCompanyEntitlement(user.companyId);
+    if (ent?.planCode === 'enterprise') {
+      const rootId = await rootGroupId(user.companyId);
+      const target = await rt.DB.prepare('SELECT id, parent_company_id FROM companies WHERE id = ?')
+        .bind(id).first<{ id: number; parent_company_id: number | null }>();
+      if (target && (Number(target.id) === rootId || Number(target.parent_company_id) === rootId)) {
+        allowedEdit = true;
+      }
+    }
+  }
+  if (!allowedEdit) return forbid();
 
   const current = await rt.DB.prepare(COMPANY_SELECT + ' WHERE c.id = ?').bind(id).first<Record<string, unknown>>();
   if (!current) return NextResponse.json({ error: 'Company not found.' }, { status: 404 });

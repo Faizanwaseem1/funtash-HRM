@@ -948,6 +948,7 @@ export default function Home() {
               openModal={setModal}
               flash={flash}
               isSuper={isSuper}
+              isEnterprise={!isSuper && session?.subscription?.planCode === 'enterprise'}
               hasReports={isSuper || pageAllowed('Reports')}
               isStarter={!isSuper && session?.subscription?.planCode === 'starter'}
             />
