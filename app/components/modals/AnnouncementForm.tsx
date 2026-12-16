@@ -38,6 +38,7 @@ export function AnnouncementForm({
   const [sendEmail, setSendEmail] = useState(true);
   const [isPinned, setIsPinned] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [emailProgress, setEmailProgress] = useState<{ total: number; sent: number; failed: number; skipped: number; processed: number } | null>(null);
   const [error, setError] = useState('');
   const [published, setPublished] = useState<{ item: any; email: EmailResult } | null>(null);
 
@@ -105,6 +106,7 @@ export function AnnouncementForm({
     if (category === 'Office Closure' && !startDate) return setError('Please enter the closure start date.');
 
     setSaving(true);
+    setEmailProgress(null);
     try {
       const res = await fetch('/api/announcements', {
         method: 'POST',
@@ -123,18 +125,92 @@ export function AnnouncementForm({
           endDate: category === 'Office Closure' ? endDate || startDate : null,
           isPinned,
           sendEmail,
+          deferEmail: sendEmail,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as any;
       if (!res.ok) throw new Error(data.error || 'Could not publish.');
-      onAdd(data.announcement);
-      setPublished({ item: data.announcement, email: data.email || null });
+
+      let latestAnn = data.announcement;
+      let finalEmail = data.email || null;
+
+      if (data.emailPending) {
+        const total = Number(data.emailTotal || 0);
+        setEmailProgress({ total, sent: 0, failed: 0, skipped: 0, processed: 0 });
+        let offset = 0;
+        const limit = 5;
+        let done = false;
+        while (!done) {
+          const bRes = await fetch('/api/announcements', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'send_email_batch', id: latestAnn.dbId, offset, limit }),
+          });
+          const bData = (await bRes.json().catch(() => ({}))) as any;
+          if (!bRes.ok) throw new Error(bData.error || 'Email delivery failed.');
+          if (bData.announcement) latestAnn = bData.announcement;
+          finalEmail = bData.email;
+          const em = bData.email || {};
+          setEmailProgress({
+            total: Number(em.totalWithEmail ?? total),
+            sent: Number(em.sent ?? 0),
+            failed: Number(em.failed ?? 0),
+            skipped: Number(em.skipped ?? 0),
+            processed: Number(em.processed ?? 0),
+          });
+          offset = Number(em.processed ?? offset + limit);
+          done = Boolean(em.done) || Number(em.totalWithEmail ?? 0) === 0;
+        }
+      }
+
+      onAdd(latestAnn);
+      setPublished({ item: latestAnn, email: finalEmail });
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setSaving(false);
+      setEmailProgress(null);
     }
   };
+
+  if (emailProgress) {
+    const total = Math.max(1, emailProgress.total);
+    const pct = Math.min(100, Math.round((emailProgress.processed / total) * 100));
+    const left = Math.max(0, emailProgress.total - emailProgress.processed);
+    const r = 34;
+    const circ = 2 * Math.PI * r;
+    const dashOffset = circ - (pct / 100) * circ;
+    return (
+      <div style={{ padding: '28px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, textAlign: 'center' }}>
+        <div style={{ position: 'relative', width: 88, height: 88 }}>
+          <svg width="88" height="88" viewBox="0 0 88 88" style={{ transform: 'rotate(-90deg)' }}>
+            <circle cx="44" cy="44" r={r} fill="none" stroke="#e2e8f0" strokeWidth="7" />
+            <circle
+              cx="44"
+              cy="44"
+              r={r}
+              fill="none"
+              stroke="#382665"
+              strokeWidth="7"
+              strokeLinecap="round"
+              strokeDasharray={circ}
+              strokeDashoffset={dashOffset}
+              style={{ transition: 'stroke-dashoffset 0.25s ease' }}
+            />
+          </svg>
+          <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 15, fontWeight: 800, color: '#382665' }}>
+            {pct}%
+          </div>
+        </div>
+        <div>
+          <strong style={{ fontSize: 15, color: '#0f172a', display: 'block' }}>Announcement published — sending emails…</strong>
+          <p style={{ margin: '6px 0 0', fontSize: 13, color: '#475569' }}>
+            <b>{emailProgress.sent}</b> sent · <b>{left}</b> left{emailProgress.failed > 0 ? ` · ${emailProgress.failed} failed` : ''} (of {emailProgress.total})
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   /* ---------------- after publishing: email result + WhatsApp share ---------------- */
   if (published) {

@@ -204,18 +204,25 @@ function emailContent(row: Row, companyName: string) {
   return { subject: `${companyName}: ${row.title}`, text, html };
 }
 
-/** Sends the announcement email to its target (per company sender), logs each recipient, updates totals. */
-async function deliverEmail(row: Row) {
-  const recipients = await resolveRecipients(String(row.target_type || 'company'), row.company_id == null ? null : Number(row.company_id), Number(row.id));
+/** Sends the announcement email to its target (optionally in batches), logs each recipient, updates totals. */
+async function deliverEmail(row: Row, batch?: { offset: number; limit: number }) {
+  const allRecipients = await resolveRecipients(String(row.target_type || 'company'), row.company_id == null ? null : Number(row.company_id), Number(row.id));
+  const withEmail = allRecipients.filter(r => Boolean(r.email));
+  const noEmail = allRecipients.filter(r => !r.email);
+  const offset = batch ? Math.max(0, batch.offset) : 0;
+  const limit = batch ? Math.max(1, Math.min(50, batch.limit)) : Math.max(1, withEmail.length);
+  const slice = batch ? withEmail.slice(offset, offset + limit) : withEmail;
+
   const now = Date.now();
   const logs: { employeeId: number; recipient: string; status: string; error: string | null }[] = [];
+  if (!batch || offset === 0) {
+    for (const r of noEmail) {
+      logs.push({ employeeId: r.id, recipient: '(no email on file)', status: 'skipped', error: 'No email address on the employee profile.' });
+    }
+  }
 
   const byCompany = new Map<number, Recipient[]>();
-  for (const r of recipients) {
-    if (!r.email) {
-      logs.push({ employeeId: r.id, recipient: '(no email on file)', status: 'skipped', error: 'No email address on the employee profile.' });
-      continue;
-    }
+  for (const r of slice) {
     if (!byCompany.has(r.companyId)) byCompany.set(r.companyId, []);
     byCompany.get(r.companyId)!.push(r);
   }
@@ -253,16 +260,32 @@ async function deliverEmail(row: Row) {
   );
   for (let i = 0; i < stmts.length; i += 50) await runtime.DB.batch(stmts.slice(i, i + 50));
 
-  const sent = logs.filter(l => l.status === 'sent').length;
-  const failed = logs.filter(l => l.status === 'failed').length;
-  const skipped = logs.filter(l => l.status === 'skipped').length;
+  const totalsRows = (await runtime.DB.prepare(
+    `SELECT status, COUNT(*) AS cnt FROM notification_log WHERE announcement_id = ? AND channel = 'email' GROUP BY status`,
+  ).bind(Number(row.id)).all<{ status: string; cnt: number }>()).results ?? [];
+  const sent = totalsRows.filter(r => r.status === 'sent').reduce((s, r) => s + Number(r.cnt), 0);
+  const failed = totalsRows.filter(r => r.status === 'failed').reduce((s, r) => s + Number(r.cnt), 0);
+  const skipped = totalsRows.filter(r => r.status === 'skipped').reduce((s, r) => s + Number(r.cnt), 0);
+
   const channels = parseChannels(row.channels);
   if (sent && !channels.includes('Email')) channels.push('Email');
   await runtime.DB.prepare('UPDATE announcements SET email_sent = ?, email_failed = ?, email_sent_at = ?, channels = ? WHERE id = ?')
     .bind(sent, failed + skipped, now, JSON.stringify(channels), Number(row.id)).run();
 
   const firstError = logs.find(l => l.status === 'failed')?.error || null;
-  return { recipients: recipients.length, sent, failed, skipped, firstError };
+  const processed = Math.min(withEmail.length, offset + slice.length);
+  const remaining = Math.max(0, withEmail.length - processed);
+  return {
+    recipients: allRecipients.length,
+    totalWithEmail: withEmail.length,
+    processed,
+    remaining,
+    done: remaining === 0,
+    sent,
+    failed,
+    skipped,
+    firstError,
+  };
 }
 
 /* ------------------------------------------------------------------ GET */
@@ -359,6 +382,21 @@ export async function POST(request: Request) {
     return bad('Invalid request.');
   }
 
+  if (body.action === 'send_email_batch') {
+    const id = numId(body.id);
+    if (!id) return bad('Announcement id is required.');
+    const row = await loadOne(id);
+    if (!row) return bad('Announcement not found.', 404);
+    if (user.role !== 'super_admin' && Number(row.company_id) !== myCompany) {
+      return bad('You cannot email for another company.', 403);
+    }
+    const offset = Math.max(0, Number(body.offset ?? 0) || 0);
+    const limit = Math.max(1, Math.min(50, Number(body.limit ?? 5) || 5));
+    const email = await deliverEmail(row, { offset, limit });
+    const updated = (await loadOne(id)) || row;
+    return json({ success: true, announcement: shape(updated, user, myCompany), email });
+  }
+
   const title = String(body.title || '').trim().slice(0, 200);
   const text = String(body.body || '').trim().slice(0, 5000);
   if (!title || !text) return bad('Title and message are required.');
@@ -450,11 +488,21 @@ export async function POST(request: Request) {
     if (!row) return bad('The announcement was saved but could not be read back.', 500);
 
     let email = null;
-    if (body.sendEmail) {
+    let emailTotal = 0;
+    if (body.sendEmail && body.deferEmail) {
+      const recips = await resolveRecipients(targetType, companyId, id);
+      emailTotal = recips.filter(r => Boolean(r.email)).length;
+    } else if (body.sendEmail) {
       email = await deliverEmail(row);
       row = (await loadOne(id)) || row;
     }
-    return json({ success: true, announcement: shape(row, user, myCompany), email });
+    return json({
+      success: true,
+      announcement: shape(row, user, myCompany),
+      email,
+      emailPending: Boolean(body.sendEmail && body.deferEmail),
+      emailTotal,
+    });
   } catch (err) {
     return bad('Could not publish: ' + String((err as Error)?.message || err), 500);
   }
@@ -474,6 +522,21 @@ export async function PATCH(request: Request) {
     body = (await request.json()) as Row;
   } catch {
     return bad('Invalid request.');
+  }
+
+  if (body.action === 'send_email_batch') {
+    const id = numId(body.id);
+    if (!id) return bad('Announcement id is required.');
+    const row = await loadOne(id);
+    if (!row) return bad('Announcement not found.', 404);
+    if (user.role !== 'super_admin' && Number(row.company_id) !== myCompany) {
+      return bad('You cannot email for another company.', 403);
+    }
+    const offset = Math.max(0, Number(body.offset ?? 0) || 0);
+    const limit = Math.max(1, Math.min(50, Number(body.limit ?? 5) || 5));
+    const email = await deliverEmail(row, { offset, limit });
+    const updated = (await loadOne(id)) || row;
+    return json({ success: true, announcement: shape(updated, user, myCompany), email });
   }
   const row = await loadOne(numId(body.id ?? body.dbId));
   if (!row) return bad('Announcement not found.', 404);

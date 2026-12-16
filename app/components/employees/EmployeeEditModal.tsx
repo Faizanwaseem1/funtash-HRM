@@ -116,6 +116,8 @@ export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = t
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [companyOptions, setCompanyOptions] = useState<string[]>([]);
+  const [companyList, setCompanyList] = useState<{ id: number; name: string }[]>([]);
+  const [branchOptions, setBranchOptions] = useState<string[]>([]);
   const [liveDesignations, setLiveDesignations] = useState<DesignationItem[]>([]);
   // Profile photo: current URL, a new data URL, or '' (removed).
   const [photo, setPhoto] = useState<string>(employee?.photoUrl || '');
@@ -170,10 +172,11 @@ export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = t
 
   useEffect(() => {
     fetch('/api/companies', { cache: 'no-store' })
-      .then(res => res.json() as Promise<{ companies?: { name: string }[] }>)
+      .then(res => res.json() as Promise<{ companies?: { id: number; name: string }[] }>)
       .then(data => {
         if (Array.isArray(data.companies) && data.companies.length > 0) {
           setCompanyOptions(data.companies.map(c => c.name));
+          setCompanyList(data.companies.map(c => ({ id: Number(c.id), name: c.name })));
         }
       })
       .catch(() => {});
@@ -237,6 +240,22 @@ export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = t
     });
     setError('');
   }, [employee]);
+
+  const selectedCompanyId = useMemo(
+    () => companyList.find(c => c.name === (form?.company || ''))?.id ?? null,
+    [companyList, form?.company],
+  );
+
+  useEffect(() => {
+    if (!selectedCompanyId) { setBranchOptions([]); return; }
+    fetch(`/api/companies/branches?companyId=${selectedCompanyId}`, { cache: 'no-store' })
+      .then(res => (res.ok ? (res.json() as Promise<{ branches?: { name: string }[] }>) : { branches: [] }))
+      .then(data => {
+        const names = Array.isArray(data.branches) ? data.branches.map(b => b.name).filter(Boolean) : [];
+        setBranchOptions(Array.from(new Set(names)));
+      })
+      .catch(() => setBranchOptions([]));
+  }, [selectedCompanyId]);
 
   // Company-scoped designations — identical logic to EmployeeForm
   const mergedDesignations = useMemo<DesignationItem[]>(() => {
@@ -707,12 +726,19 @@ export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = t
             </Field>
 
             <Field label="Branch / Office">
-              <input
-                placeholder="e.g. Head Office"
+              <select
                 value={form.branch || ''}
                 onChange={e => set('branch', e.target.value)}
                 style={inputStyle}
-              />
+              >
+                <option value="">Select branch…</option>
+                {form.branch && !branchOptions.includes(form.branch) && (
+                  <option value={form.branch}>{form.branch}</option>
+                )}
+                {branchOptions.map(b => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </select>
             </Field>
 
             <Field label="Joining Date *">

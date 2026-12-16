@@ -39,8 +39,8 @@ export function friendlySmtpError(e: unknown) {
   return msg.slice(0, 240);
 }
 
-function createTransporter(cfg: SmtpConfig) {
-  return nodemailer.createTransport({
+function createTransporter(cfg: SmtpConfig, pooled = false) {
+  const base = {
     host: cfg.host,
     port: cfg.port,
     secure: cfg.security === 'ssl',
@@ -49,35 +49,37 @@ function createTransporter(cfg: SmtpConfig) {
     connectionTimeout: 20000,
     greetingTimeout: 20000,
     socketTimeout: 20000,
-  });
+  };
+  return pooled
+    ? nodemailer.createTransport({ ...base, pool: true, maxConnections: 5, maxMessages: 100 })
+    : nodemailer.createTransport(base);
 }
 
-/** Sends one message per recipient over a single connection; reports each result. */
+/** Sends messages concurrently over a pooled SMTP connection; reports each result. */
 export async function smtpSendEach(cfg: SmtpConfig, messages: MailMessage[]) {
-  const transporter = createTransporter(cfg);
-  try {
-    await transporter.verify();
-  } catch (e) {
-    transporter.close();
-    const error = friendlySmtpError(e);
-    return messages.map(m => ({ to: m.to, ok: false, error }));
-  }
-
-  const results: { to: string; ok: boolean; error?: string }[] = [];
-  for (const m of messages) {
-    try {
-      await transporter.sendMail({
-        from: m.fromName ? `"${m.fromName.replace(/["\\]/g, '')}" <${m.fromEmail}>` : m.fromEmail,
-        to: m.to,
-        replyTo: m.replyTo || undefined,
-        subject: m.subject,
-        text: m.text,
-        html: m.html,
-      });
-      results.push({ to: m.to, ok: true });
-    } catch (e) {
-      results.push({ to: m.to, ok: false, error: friendlySmtpError(e) });
-    }
+  if (!messages.length) return [];
+  const transporter = createTransporter(cfg, true);
+  const results: { to: string; ok: boolean; error?: string }[] = new Array(messages.length);
+  const CONCURRENCY = 5;
+  for (let i = 0; i < messages.length; i += CONCURRENCY) {
+    const chunk = messages.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      chunk.map(async (m, idx) => {
+        try {
+          await transporter.sendMail({
+            from: m.fromName ? `"${m.fromName.replace(/["\\]/g, '')}" <${m.fromEmail}>` : m.fromEmail,
+            to: m.to,
+            replyTo: m.replyTo || undefined,
+            subject: m.subject,
+            text: m.text,
+            html: m.html,
+          });
+          results[i + idx] = { to: m.to, ok: true };
+        } catch (e) {
+          results[i + idx] = { to: m.to, ok: false, error: friendlySmtpError(e) };
+        }
+      }),
+    );
   }
   transporter.close();
   return results;

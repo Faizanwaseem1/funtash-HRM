@@ -99,6 +99,8 @@ export function EmployeeForm({
   designations?: DesignationItem[];
 }) {
   const [companyOptions, setCompanyOptions] = useState<string[]>(['Funtash Technologies', 'Grape Technologies']);
+  const [companyList, setCompanyList] = useState<{ id: number; name: string }[]>([]);
+  const [branchOptions, setBranchOptions] = useState<string[]>([]);
   // Step 3: error for a file refused for size, shown under that document.
   const [docError, setDocError] = useState<{ kind: string; msg: string } | null>(null);
 
@@ -112,14 +114,31 @@ export function EmployeeForm({
 
   useEffect(() => {
     fetch('/api/companies', { cache: 'no-store' })
-      .then(res => res.json() as Promise<{ companies?: { name: string }[] }>)
+      .then(res => res.json() as Promise<{ companies?: { id: number; name: string }[] }>)
       .then(data => {
         if (Array.isArray(data.companies) && data.companies.length > 0) {
           setCompanyOptions(data.companies.map(c => c.name));
+          setCompanyList(data.companies.map(c => ({ id: Number(c.id), name: c.name })));
         }
       })
       .catch(() => {});
   }, []);
+
+  const selectedCompanyId = useMemo(
+    () => companyList.find(c => c.name === (formData.company || ''))?.id ?? null,
+    [companyList, formData.company],
+  );
+
+  useEffect(() => {
+    if (!selectedCompanyId) { setBranchOptions([]); return; }
+    fetch(`/api/companies/branches?companyId=${selectedCompanyId}`, { cache: 'no-store' })
+      .then(res => (res.ok ? (res.json() as Promise<{ branches?: { name: string }[] }>) : { branches: [] }))
+      .then(data => {
+        const names = Array.isArray(data.branches) ? data.branches.map(b => b.name).filter(Boolean) : [];
+        setBranchOptions(Array.from(new Set(names)));
+      })
+      .catch(() => setBranchOptions([]));
+  }, [selectedCompanyId]);
 
   /* ⭐ Company-scoped designations. Strictly filtered by the selected company —
      no fallback to "Funtash Technologies" for rows without a company field. */
@@ -590,11 +609,18 @@ export function EmployeeForm({
 
           <label className="field">
             <span>Branch / Office</span>
-            <input
-              placeholder="e.g. Head Office, Rawalpindi"
+            <select
               value={formData.branch || ''}
               onChange={e => setFormData({ ...formData, branch: e.target.value })}
-            />
+            >
+              <option value="">Select branch…</option>
+              {formData.branch && !branchOptions.includes(formData.branch) && (
+                <option value={formData.branch}>{formData.branch}</option>
+              )}
+              {branchOptions.map(b => (
+                <option key={b} value={b}>{b}</option>
+              ))}
+            </select>
           </label>
 
           <label className="field">
