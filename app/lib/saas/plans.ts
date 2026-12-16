@@ -64,7 +64,10 @@ export async function loadCompanyEntitlement(companyId: number | null | undefine
       features_json: string;
       plan_active: number;
     }>()
-    .catch(() => null);
+    .catch((err) => {
+      console.error('[loadCompanyEntitlement] query failed for companyId', cid, err);
+      return null;
+    });
 
   if (!row) {
     return {

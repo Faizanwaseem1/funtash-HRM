@@ -81,7 +81,7 @@ export function UsersAccess({ flash }: { flash: (s: string) => void }) {
         setEmployees((d.employees || []).filter(e => String(e.status || 'active').toLowerCase() === 'active').map(e => ({
           id: e.id, name: e.full_name, code: e.employee_code, companyId: e.company_id ?? null, company: e.company_name || e.company || '',
         }))))
-      .catch(() => {});
+      .catch(() => { });
   }, [load]);
 
   const shown = useMemo(() => users.filter(u =>
@@ -176,7 +176,7 @@ export function UsersAccess({ flash }: { flash: (s: string) => void }) {
                     <th>Company</th>
                     <th>Status</th>
                     <th>Last Login</th>
-                    <th style={{ width: 64, textAlign: 'right' }}>Edit</th>
+                    <th style={{ width: 64, textAlign: 'right' }}>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -232,16 +232,12 @@ export function UsersAccess({ flash }: { flash: (s: string) => void }) {
                         </td>
                         <td style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>{when(u.lastLoginAt)}</td>
                         <td style={{ textAlign: 'right' }}>
-                          <button
-                            type="button"
-                            className="secondary-btn btn-sm"
-                            aria-label={`Edit ${labelName}`}
-                            title={`Edit ${labelName}`}
-                            onClick={() => setEditing(u)}
-                            style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                          >
-                            <Icon name="edit" size={14} />
-                          </button>
+                          <RowMenu
+                            label={`Actions for ${labelName}`}
+                            items={[
+                              { label: 'Edit Login', icon: 'edit', onClick: () => setEditing(u) },
+                            ]}
+                          />
                         </td>
                       </tr>
                     );

@@ -1,5 +1,5 @@
 import { getDb } from '@/db';
-import { companyRules, employees, holidays, leaveBalances, leaveApprovers, leaveTypes } from '@/db/schema';
+import { companyRules, employees, holidays, leaveBalances, leaveApprovers, leaveTypes, users } from '@/db/schema';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import type { AuthUser } from '@/app/lib/auth/guard';
 
@@ -92,9 +92,16 @@ export async function approversFor(
 ): Promise<number[]> {
   const db = getDb();
   const rows = await db.select().from(leaveApprovers).where(eq(leaveApprovers.companyId, companyId));
-  return Array.from(new Set(rows
-    .filter(r => r.active
-      && (r.leaveTypeId == null || r.leaveTypeId === leaveTypeId)
+  const activeRows = rows.filter(r => r.active);
+  if (!activeRows.length) {
+    // When no explicit leave approvers are configured for the company, fall back to its active company admins.
+    const admins = await db.select({ id: users.id }).from(users)
+      .where(and(eq(users.companyId, companyId), eq(users.role, 'company_admin'), eq(users.isActive, true)));
+    return admins.map(a => a.id);
+  }
+  return Array.from(new Set(activeRows
+    .filter(r =>
+      (r.leaveTypeId == null || r.leaveTypeId === leaveTypeId)
       && (r.employeeId == null || r.employeeId === employeeId))
     .map(r => r.approverUserId)));
 }

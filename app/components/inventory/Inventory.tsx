@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { PageHeader } from '@/app/components/common/UI';
-import { Icon, RowMenu, StatusBadge, Tabs } from '@/app/components/common/ui-kit';
+import { Icon, RowMenu, StatusBadge, Tabs, useConfirm } from '@/app/components/common/ui-kit';
 import { useCompanies } from '@/app/hooks/useCompanies';
 import { ITEM_CONDITIONS } from '@/app/lib/inventory/constants';
 import { ReturnInventoryModal } from './ReturnInventoryModal';
@@ -90,6 +90,7 @@ export function Inventory({ flash, selectedCompany }: { flash: (s: string) => vo
   const [returnFor, setReturnFor] = useState<Item | null>(null);
   const [catModal, setCatModal] = useState<'add' | Category | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirm, confirmNode] = useConfirm();
 
   const companyIdForFilter = useMemo(() => {
     if (companyFilter) return Number(companyFilter);
@@ -223,6 +224,33 @@ export function Inventory({ flash, selectedCompany }: { flash: (s: string) => vo
     setDetail({ item: data.item!, history: data.history || [] });
   };
 
+  const deleteItem = async (item: Item) => {
+    if (!(await confirm({
+      title: `Delete "${item.name}"?`,
+      message: `Asset ${item.assetCode} will be removed from inventory (or retired if it has allocation history).`,
+      confirmLabel: 'Delete',
+      danger: true,
+    }))) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/inventory/items/${item.id}`, { method: 'DELETE' });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; retired?: boolean; deleted?: boolean };
+      if (!res.ok) {
+        flash(data.error || 'Could not delete item.');
+        return;
+      }
+      flash(data.retired ? `Item "${item.name}" retired (allocation history preserved).` : `Item "${item.name}" deleted.`);
+      window.dispatchEvent(new Event('hrm:inventory-changed'));
+      await load();
+    } catch {
+      flash('Could not reach the server. Item was not deleted.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="page-stack">
       <PageHeader
@@ -351,6 +379,13 @@ export function Inventory({ flash, selectedCompany }: { flash: (s: string) => vo
                       ? [{ label: 'Return / Relocate', icon: 'check' as const, onClick: () => setReturnFor(item) }]
                       : []),
                     { label: 'Edit', icon: 'edit' as const, onClick: () => setItemModal(item) },
+                    {
+                      label: 'Delete',
+                      icon: 'trash' as const,
+                      danger: true,
+                      disabled: item.status === 'allocated' || busy,
+                      onClick: () => deleteItem(item),
+                    },
                   ];
                   return (
                     <tr key={item.id}>
@@ -566,6 +601,7 @@ export function Inventory({ flash, selectedCompany }: { flash: (s: string) => vo
           </div>
         </div>
       )}
+      {confirmNode}
     </div>
   );
 }
@@ -591,6 +627,7 @@ function HistoryTable({ rows }: { rows: HistoryRow[] }) {
           ))}
         </tbody>
       </table>
+      {confirmNode}
     </div>
   );
 }
@@ -630,6 +667,7 @@ function CategoriesTable({
           ))}
         </tbody>
       </table>
+      {confirmNode}
     </div>
   );
 }
@@ -726,6 +764,7 @@ function ItemFormModal({
           })}>{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
+      {confirmNode}
     </div>
   );
 }
@@ -774,6 +813,7 @@ function AllocateModal({
           </button>
         </div>
       </div>
+      {confirmNode}
     </div>
   );
 }
@@ -821,6 +861,7 @@ function CategoryModal({
             onClick={() => onSave({ companyId, name, codePrefix, active })}>{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
+      {confirmNode}
     </div>
   );
 }

@@ -64,12 +64,17 @@ export async function GET(req: NextRequest) {
   let canReviewIds = new Set<number>();
   if (scope.role === 'company_admin' && scope.companyId != null) {
     const assignments = await db.select().from(leaveApprovers).where(eq(leaveApprovers.companyId, scope.companyId));
-    const matches = (row: typeof rows[number]) => assignments.some(a =>
-      a.active
-      && a.approverUserId === guard.ctx.user.id
-      && (a.leaveTypeId == null || a.leaveTypeId === row.leaveTypeId)
-      && (a.employeeId == null || a.employeeId === row.employeeId));
-    visibleRows = rows.filter(row => matches(row));
+    const activeAssignments = assignments.filter(a => a.active);
+    if (activeAssignments.length > 0) {
+      const matches = (row: typeof rows[number]) => activeAssignments.some(a =>
+        a.approverUserId === guard.ctx.user.id
+        && (a.leaveTypeId == null || a.leaveTypeId === row.leaveTypeId)
+        && (a.employeeId == null || a.employeeId === row.employeeId));
+      visibleRows = rows.filter(row => matches(row));
+    } else {
+      // When no explicit leave approvers are configured for the company, its company admin can view and review all company requests.
+      visibleRows = rows;
+    }
     canReviewIds = new Set(visibleRows.filter(row => ['pending', 'approved'].includes(row.status)).map(row => row.id));
   } else if (scope.role === 'super_admin') {
     canReviewIds = new Set(rows.filter(row => ['pending', 'approved'].includes(row.status)).map(row => row.id));
