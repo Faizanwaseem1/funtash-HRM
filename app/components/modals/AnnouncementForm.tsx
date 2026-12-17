@@ -35,6 +35,7 @@ export function AnnouncementForm({
   const [empSearch, setEmpSearch] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [showInPortal, setShowInPortal] = useState(true);
   const [sendEmail, setSendEmail] = useState(true);
   const [isPinned, setIsPinned] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -104,6 +105,7 @@ export function AnnouncementForm({
     if (who === 'branch' && !selectedBranch) return setError('Please select a branch.');
     if (who === 'employees' && !picked.length) return setError('Please select at least one employee.');
     if (category === 'Office Closure' && !startDate) return setError('Please enter the closure start date.');
+    if (!showInPortal && !sendEmail) return setError('Choose at least one delivery option (Show in the HRM or Email it now).');
 
     setSaving(true);
     setEmailProgress(null);
@@ -124,6 +126,7 @@ export function AnnouncementForm({
           startDate: category === 'Office Closure' ? startDate : null,
           endDate: category === 'Office Closure' ? endDate || startDate : null,
           isPinned,
+          showInPortal,
           sendEmail,
           deferEmail: sendEmail,
         }),
@@ -436,9 +439,9 @@ export function AnnouncementForm({
       <div className="field wide">
         <span>Delivery</span>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6, fontSize: 12.5 }}>
-          <label className="check-row">
-            <input type="checkbox" checked disabled />
-            <strong>🖥 Show in the HRM (admin page and each employee's portal)</strong>
+          <label className="check-row" style={{ cursor: 'pointer' }}>
+            <input type="checkbox" checked={showInPortal} onChange={e => setShowInPortal(e.target.checked)} />
+            <strong>🖥 Show in the HRM (admin page and each employee&apos;s portal)</strong>
           </label>
           <label className="check-row" style={{ cursor: 'pointer' }}>
             <input type="checkbox" checked={sendEmail} onChange={e => setSendEmail(e.target.checked)} />

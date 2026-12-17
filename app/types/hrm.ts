@@ -392,6 +392,8 @@ export interface CompanyItem {
   website?: string;
   isActive: boolean;
   isPrimary?: boolean;
+  parentCompanyId?: number | null;
+  allocatedEmployees?: number | null;
   employeeCount?: number;
   createdAt?: string | number;
 }

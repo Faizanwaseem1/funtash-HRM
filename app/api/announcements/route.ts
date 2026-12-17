@@ -357,9 +357,12 @@ export async function GET(request: Request) {
     }
     sql += ' ORDER BY a.is_pinned DESC, a.published_at DESC, a.id DESC LIMIT 300';
     const rows = await runtime.DB.prepare(sql).bind(...params).all<Row>();
+    const filtered = user.role === 'employee'
+      ? (rows.results || []).filter(r => parseChannels(r.channels).includes('HRM'))
+      : (rows.results || []);
     return json({
       me: { role: user.role, companyId: myCompany, isAdmin: isAdmin(user) },
-      announcements: (rows.results || []).map(r => shape(r, user, myCompany)),
+      announcements: filtered.map(r => shape(r, user, myCompany)),
     });
   } catch (err) {
     return bad('Announcements could not be loaded: ' + String((err as Error)?.message || err), 500);
@@ -461,12 +464,13 @@ export async function POST(request: Request) {
 
   try {
     const now = Date.now();
+    const showInPortal = body.showInPortal !== false;
     const ins = await runtime.DB.prepare(
       `INSERT INTO announcements (company_id, title, body, audience, channels, is_pinned, published_by, published_at, category,
           is_office_closure, is_paid, starts_on, ends_on, target_type, created_by_user_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
-      companyId, title, text, audience, JSON.stringify(['HRM']), body.isPinned ? 1 : 0, await publisherName(user), now, category,
+      companyId, title, text, audience, JSON.stringify(showInPortal ? ['HRM'] : []), body.isPinned ? 1 : 0, await publisherName(user), now, category,
       isOfficeClosure ? 1 : 0, body.isPaid === false ? 0 : 1, isOfficeClosure ? startDate : null, isOfficeClosure ? endDate : null,
       targetType, user.id,
     ).run();

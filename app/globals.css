@@ -930,3 +930,186 @@ tr.clickable-row:hover td{background:#faf9fd}
   .page-heading{flex-direction:column;align-items:flex-start;gap:12px}
   .heading-actions{display:flex!important;flex-wrap:wrap;width:100%}
 }
+
+/* ==========================================================================
+   Modern SaaS UI Polish (Typography, Depth, Transitions, Motion)
+   ========================================================================== */
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,'Helvetica Neue',Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  background:radial-gradient(1200px 600px at 80% -10%,rgba(37,99,235,.04),transparent 60%),var(--bg,#f4f6fb);
+}
+
+.metric-card strong,
+.responsive-table td,
+table td{
+  font-variant-numeric:tabular-nums;
+}
+
+/* Sidebar & navigation polish */
+.sidebar{
+  background:linear-gradient(180deg,#0f1f38 0%,#10233f 55%,#0b192e 100%);
+  border-right:1px solid rgba(255,255,255,.06);
+  box-shadow:4px 0 24px rgba(15,23,42,.08);
+}
+
+.nav-item,
+.emp-nav-item{
+  transition:background-color .16s ease,color .16s ease,transform .14s ease,box-shadow .16s ease;
+}
+
+.nav-item:hover,
+.emp-nav-item:hover{
+  transform:translateX(2px);
+}
+
+.nav-item.active,
+.emp-nav-item.active{
+  box-shadow:0 4px 14px rgba(37,99,235,.28);
+}
+
+/* Frosted-glass sticky topbar */
+.topbar{
+  background:rgba(255,255,255,.88);
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+  border-bottom:1px solid rgba(226,232,240,.85);
+}
+
+/* Elevated cards & panels */
+.panel{
+  border-radius:14px;
+  border-color:rgba(226,232,240,.9);
+  box-shadow:0 1px 3px rgba(15,23,42,.04),0 6px 20px rgba(15,23,42,.02);
+  transition:box-shadow .18s ease,border-color .18s ease;
+}
+
+.metric-card{
+  border-radius:14px;
+  border-color:rgba(226,232,240,.9);
+  box-shadow:0 1px 3px rgba(15,23,42,.04);
+  transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;
+}
+
+.metric-card:hover{
+  transform:translateY(-2px);
+  box-shadow:0 8px 22px rgba(15,23,42,.07);
+  border-color:#cbd5e1;
+}
+
+.company-card,
+.device-card,
+.announcement-card{
+  border-radius:14px;
+  transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;
+}
+
+.company-card:hover,
+.device-card:hover,
+.announcement-card:hover{
+  transform:translateY(-2px);
+  box-shadow:0 10px 24px rgba(15,23,42,.07);
+  border-color:#cbd5e1;
+}
+
+/* Tactile modern buttons */
+.primary-btn{
+  background:linear-gradient(135deg,#2563eb 0%,#1d4ed8 100%);
+  box-shadow:0 2px 8px rgba(37,99,235,.25);
+  transition:transform .12s ease,box-shadow .16s ease,filter .16s ease;
+}
+
+.primary-btn:hover:not(:disabled){
+  filter:brightness(1.05);
+  box-shadow:0 4px 14px rgba(37,99,235,.35);
+  transform:translateY(-1px);
+}
+
+.primary-btn:active:not(:disabled){
+  transform:translateY(0) scale(.985);
+}
+
+.secondary-btn,
+.danger-btn,
+.icon-btn{
+  transition:background-color .15s ease,border-color .15s ease,transform .12s ease,box-shadow .15s ease;
+}
+
+.secondary-btn:hover:not(:disabled){
+  border-color:#cbd5e1;
+  box-shadow:0 2px 6px rgba(15,23,42,.05);
+}
+
+.secondary-btn:active:not(:disabled),
+.danger-btn:active:not(:disabled){
+  transform:scale(.985);
+}
+
+/* Crisp form inputs & focus rings */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+select,
+textarea{
+  transition:border-color .15s ease,box-shadow .15s ease,background-color .15s ease;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+select:focus,
+textarea:focus{
+  outline:none;
+  border-color:#3b82f6;
+  box-shadow:0 0 0 3px rgba(59,130,246,.14);
+}
+
+/* Tabs & segmented controls */
+.tabs .tab,
+.ui-tabs .ui-tab{
+  transition:background-color .16s ease,color .16s ease,box-shadow .16s ease;
+}
+
+/* Table row hover & clean scrollbars */
+.responsive-table table tbody tr{
+  transition:background-color .12s ease;
+}
+
+/* Smooth modal & toast entrance motion */
+@keyframes modalPop{
+  from{opacity:0;transform:translateY(8px) scale(.985)}
+  to{opacity:1;transform:translateY(0) scale(1)}
+}
+
+@keyframes toastSlide{
+  from{opacity:0;transform:translateY(10px)}
+  to{opacity:1;transform:translateY(0)}
+}
+
+.modal{
+  border-radius:16px;
+  box-shadow:0 24px 48px rgba(15,23,42,.18);
+  animation:modalPop .18s cubic-bezier(.16,1,.3,1);
+}
+
+.modal-backdrop{
+  backdrop-filter:blur(3px);
+  -webkit-backdrop-filter:blur(3px);
+}
+
+.toast{
+  border-radius:12px;
+  box-shadow:0 12px 28px rgba(15,23,42,.16);
+  animation:toastSlide .18s cubic-bezier(.16,1,.3,1);
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar{width:7px;height:7px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:999px}
+::-webkit-scrollbar-thumb:hover{background:#94a3b8}
+
+@media (prefers-reduced-motion:reduce){
+  .modal,.toast,.metric-card,.company-card,.device-card,.announcement-card,.primary-btn,.nav-item,.emp-nav-item{
+    animation:none!important;
+    transition:none!important;
+    transform:none!important;
+  }
+}

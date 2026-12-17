@@ -231,6 +231,14 @@ export async function POST(request: Request) {
     if (auth.user.role !== 'super_admin') {
       const limit = await checkEmployeeLimit(companyId, 1);
       if (!limit.allowed) {
+        if (limit.reason === 'allocated_limit') {
+          return NextResponse.json(
+            {
+              error: `Company employee slot limit reached (${limit.current}/${limit.max} active employees). Ask your Enterprise head admin to allocate more slots.`,
+            },
+            { status: 403 },
+          );
+        }
         const extraHint = limit.extraEmployeePrice > 0
           ? ` Pay +${limit.currency} ${limit.extraEmployeePrice.toFixed(2)} per extra employee or upgrade your plan.`
           : ' Please upgrade your subscription.';
@@ -551,14 +559,14 @@ export async function DELETE(request: Request) {
   const url = new URL(request.url);
   const rawId = url.searchParams.get('id') ?? '';
   const code = url.searchParams.get('code') ?? '';
-  let row: { id: number; company_id: number; full_name: string } | null = null;
+  let row: { id: number; company_id: number; full_name: string; status: string | null } | null = null;
   if (/^\d+$/.test(rawId)) {
-    row = await runtime.DB.prepare('SELECT id, company_id, full_name FROM employees WHERE id = ?')
-      .bind(Number(rawId)).first<{ id: number; company_id: number; full_name: string }>();
+    row = await runtime.DB.prepare('SELECT id, company_id, full_name, status FROM employees WHERE id = ?')
+      .bind(Number(rawId)).first<{ id: number; company_id: number; full_name: string; status: string | null }>();
   }
   if (!row && (code || rawId)) {
-    row = await runtime.DB.prepare('SELECT id, company_id, full_name FROM employees WHERE employee_code = ? LIMIT 1')
-      .bind(code || rawId).first<{ id: number; company_id: number; full_name: string }>();
+    row = await runtime.DB.prepare('SELECT id, company_id, full_name, status FROM employees WHERE employee_code = ? LIMIT 1')
+      .bind(code || rawId).first<{ id: number; company_id: number; full_name: string; status: string | null }>();
   }
   if (!row || (auth.scope !== null && row.company_id !== auth.scope)) {
     return NextResponse.json({ error: 'Employee not found. It may already have been deleted.' }, { status: 404 });
@@ -570,8 +578,9 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: 'This employee has an HR admin login. Remove their admin access first.' }, { status: 409 });
   }
 
+  const isInactive = NON_ACTIVE_STATUSES.has(String(row.status || '').toLowerCase());
   try {
-    await deleteEmployees(runtime.DB, [row.id]);
+    await deleteEmployees(runtime.DB, [row.id], { includePayroll: isInactive });
     return NextResponse.json({ message: `Employee "${row.full_name}" deleted permanently.` });
   } catch (error) {
     return NextResponse.json({ error: 'Could not delete employee: ' + ((error as Error)?.message || 'unknown error') }, { status: 500 });

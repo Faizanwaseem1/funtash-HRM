@@ -131,9 +131,10 @@ export async function POST(req: Request) {
   }
 
   const [company, plan] = await Promise.all([
-    db().prepare('SELECT id FROM companies WHERE id = ?').bind(companyId).first(),
-    db().prepare('SELECT id, monthly_price, quarterly_price, annual_price, currency FROM subscription_plans WHERE id = ?').bind(planId).first<{
+    db().prepare('SELECT id, parent_company_id FROM companies WHERE id = ?').bind(companyId).first<{ id: number; parent_company_id: number | null }>(),
+    db().prepare('SELECT id, code, monthly_price, quarterly_price, annual_price, currency FROM subscription_plans WHERE id = ?').bind(planId).first<{
       id: number;
+      code: string;
       monthly_price: number;
       quarterly_price: number;
       annual_price: number;
@@ -173,6 +174,40 @@ export async function POST(req: Request) {
     .run();
 
   const subId = Number(res.meta.last_row_id);
+
+  // When a parent company's plan changes (e.g. Enterprise downgraded to Starter/Business),
+  // preserve all child companies & employee data intact, and sync child subscriptions to the new plan
+  // so no subcompany retains stale Enterprise entitlements.
+  if (company.parent_company_id == null) {
+    const children = (
+      await db().prepare('SELECT id FROM companies WHERE parent_company_id = ?').bind(companyId).all<{ id: number }>()
+    ).results ?? [];
+    if (children.length > 0) {
+      await db().batch(
+        children.map(ch =>
+          db()
+            .prepare(
+              `INSERT INTO company_subscriptions
+               (company_id, plan_id, status, billing_period, price, currency, extra_employees, starts_at, ends_at, auto_renew, notes, created_at, updated_at)
+               VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              Number(ch.id),
+              planId,
+              status,
+              billingPeriod,
+              plan.currency || 'PKR',
+              startsAt,
+              endsAt,
+              body.autoRenew === false ? 0 : 1,
+              `Synced from parent company #${companyId} (${plan.code})`,
+              now,
+              now,
+            ),
+        ),
+      );
+    }
+  }
 
   if (body.recordPayment === true && price > 0) {
     await db()

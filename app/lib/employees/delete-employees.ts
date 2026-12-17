@@ -9,7 +9,7 @@ async function tryRun(db: DbClient, sql: string, ...values: unknown[]) {
     const result = await db.prepare(sql).bind(...values).run();
     return result.meta?.changes ?? 0;
   } catch (error) {
-    if (/no such (table|column)/i.test(String((error as Error)?.message))) return 0;
+    if (/no such (table|column)|doesn't exist|Unknown column/i.test(String((error as Error)?.message))) return 0;
     throw error;
   }
 }
@@ -35,6 +35,7 @@ export async function deleteEmployees(db: DbClient, ids: number[], opts: { inclu
   const USERS = `(SELECT id FROM users WHERE employee_id IN ${IDS})`;
 
   // Children first, the employee row last.
+  await tryRun(db, `UPDATE employees SET reporting_manager_id = NULL WHERE reporting_manager_id IN ${IDS}`, ...clean);
   await tryRun(db, `DELETE FROM user_sessions WHERE user_id IN ${USERS}`, ...clean);
   await tryRun(db, `DELETE FROM password_resets WHERE user_id IN ${USERS}`, ...clean);
   await tryRun(db, `DELETE FROM leave_approvers WHERE approver_user_id IN ${USERS}`, ...clean);
@@ -52,15 +53,54 @@ export async function deleteEmployees(db: DbClient, ids: number[], opts: { inclu
   await tryRun(db, `DELETE FROM salary_revisions WHERE employee_id IN ${IDS}`, ...clean);
   await tryRun(db, `DELETE FROM salary_records WHERE employee_id IN ${IDS}`, ...clean);
   if (opts.includePayroll) {
-    // Only after the admin confirmed twice: their salary setup and payroll audit trail go too.
+    // Only after the admin confirmed twice (or when deleting an inactive employee): salary setup & payroll audit trail go too.
     await tryRun(db, `DELETE FROM employee_salary WHERE employee_id IN ${IDS}`, ...clean);
     await tryRun(db, `DELETE FROM payroll_audit WHERE employee_id IN ${IDS}`, ...clean);
   }
+  await tryRun(db, `DELETE FROM employee_status_history WHERE employee_id IN ${IDS}`, ...clean);
+  await tryRun(db, `DELETE FROM loan_repayments WHERE loan_id IN (SELECT id FROM employee_loans WHERE employee_id IN ${IDS})`, ...clean);
+  await tryRun(db, `DELETE FROM employee_loans WHERE employee_id IN ${IDS}`, ...clean);
+  await tryRun(db, `DELETE FROM inventory_allocations WHERE employee_id IN ${IDS}`, ...clean);
+  await tryRun(db, `DELETE FROM performance_feedback WHERE employee_id IN ${IDS}`, ...clean);
+  await tryRun(db, `DELETE FROM performance_kpis WHERE employee_id IN ${IDS}`, ...clean);
+  await tryRun(db, `DELETE FROM performance_reviews WHERE employee_id IN ${IDS}`, ...clean);
   await tryRun(db, `DELETE FROM employee_documents WHERE employee_id IN ${IDS}`, ...clean);
   await tryRun(db, `DELETE FROM employee_photos WHERE employee_id IN ${IDS}`, ...clean);
   await tryRun(db, `DELETE FROM attendance WHERE employee_id IN ${IDS}`, ...clean);
   await tryRun(db, `DELETE FROM biometric_punches WHERE employee_id IN ${IDS}`, ...clean);
   await tryRun(db, `DELETE FROM users WHERE employee_id IN ${IDS}`, ...clean);
+
+  // Catch any remaining tables referencing employees.id in MySQL (in up to 3 passes for parent/child order).
+  try {
+    const fkRows = (
+      await db
+        .prepare(
+          `SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name
+             FROM information_schema.KEY_COLUMN_USAGE
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND REFERENCED_TABLE_NAME = 'employees'
+              AND TABLE_NAME <> 'employees'`,
+        )
+        .all<{ table_name: string; column_name: string }>()
+    ).results ?? [];
+    let pending = fkRows.filter(r => r.table_name !== 'employee_salary' && r.table_name !== 'payroll_audit' || opts.includePayroll);
+    for (let pass = 0; pass < 3 && pending.length > 0; pass++) {
+      const next: typeof pending = [];
+      for (const fk of pending) {
+        const t = fk.table_name.replace(/`/g, '');
+        const col = fk.column_name.replace(/`/g, '');
+        try {
+          await db.prepare(`DELETE FROM \`${t}\` WHERE \`${col}\` IN ${IDS}`).bind(...clean).run();
+        } catch {
+          next.push(fk);
+        }
+      }
+      pending = next;
+    }
+  } catch {
+    // Ignore if information_schema is unavailable.
+  }
+
   const result = await db.prepare(`DELETE FROM employees WHERE id IN ${IDS}`).bind(...clean).run();
   return result.meta?.changes ?? 0;
 }

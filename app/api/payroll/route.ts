@@ -5,6 +5,7 @@ import { requireAuthD1, type D1AuthOk } from '@/app/lib/auth/d1-guard';
 import { MONTH_RE, audit, buildPayroll } from '@/app/lib/payroll/engine';
 import { employeeIdsOnDevice, readDeviceFilter } from '@/app/lib/biometric/device-filter';
 import { applyLoans, recordRepayments, undoRepayments } from '@/app/lib/payroll/loans';
+import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
@@ -173,6 +174,12 @@ export async function POST(request: Request) {
     if (!MONTH_RE.test(month)) return bad('Invalid month. Use YYYY-MM.');
 
     if (body.action === 'bonus' || body.action === 'compensation' || body.action === 'deduction' || body.action === 'basic_month') {
+      if (body.action === 'deduction' && auth.user.role !== 'super_admin' && auth.scope) {
+        const ent = await loadCompanyEntitlement(auth.scope);
+        if (ent?.planCode === 'starter') {
+          return bad('Attendance deduction formulas require Business or Enterprise plan.', 403);
+        }
+      }
       const employeeId = Number(body.employeeId);
       const emp = await employeeInScope(auth, employeeId);
       if (!emp) return bad('Employee not found.', 404);

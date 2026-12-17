@@ -3,6 +3,7 @@ import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
 import { DEFAULT_PAYROLL_POLICY, loadPayrollPolicies, normalizePayrollPolicy, TIME_RE } from '@/app/lib/payroll/policy';
+import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 type Auth = { user: { id: number; email: string; role: string }; scope: number | null };
@@ -73,6 +74,12 @@ export async function PUT(request: Request) {
   const body = await request.json().catch(() => null) as { companyId?: unknown; policy?: unknown; reason?: unknown } | null;
   const company = requestedCompany(auth, body?.companyId);
   if ('error' in company) return NextResponse.json({ error: company.error }, { status: company.status });
+  if (auth.user.role !== 'super_admin') {
+    const ent = await loadCompanyEntitlement(company.companyId);
+    if (ent?.planCode === 'starter') {
+      return NextResponse.json({ error: 'Full payroll rules require Business or Enterprise plan.' }, { status: 403 });
+    }
+  }
   if (!validPolicy(body?.policy)) return NextResponse.json({ error: 'Payroll policy contains an invalid value.' }, { status: 400 });
   const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
   if (!reason) return NextResponse.json({ error: 'Enter a reason for changing company payroll rules.' }, { status: 400 });
@@ -115,6 +122,12 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
   const company = requestedCompany(auth, body?.companyId);
   if ('error' in company) return NextResponse.json({ error: company.error }, { status: company.status });
+  if (auth.user.role !== 'super_admin') {
+    const ent = await loadCompanyEntitlement(company.companyId);
+    if (ent?.planCode === 'starter') {
+      return NextResponse.json({ error: 'Full payroll rules require Business or Enterprise plan.' }, { status: 403 });
+    }
+  }
   const id = Number(body?.id || 0);
   const name = typeof body?.name === 'string' ? body.name.trim() : '';
   const kind = body?.kind;

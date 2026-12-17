@@ -118,7 +118,10 @@ export function CompanyCard({
         </div>
         <div>
           <dt>Employees</dt>
-          <dd>{company.employeeCount ?? 0} active</dd>
+          <dd>
+            {company.employeeCount ?? 0}
+            {company.allocatedEmployees != null ? ` / ${company.allocatedEmployees} slots` : ' active'}
+          </dd>
         </div>
       </dl>
 
@@ -197,6 +200,16 @@ export function Companies({
   const [reloadKey, setReloadKey] = useState(0);
   const [payrollRulesOpen, setPayrollRulesOpen] = useState(false);
   const [payrollRulesCompanyId, setPayrollRulesCompanyId] = useState<number | ''>('');
+  const [allocOpen, setAllocOpen] = useState(false);
+  const [allocLoading, setAllocLoading] = useState(false);
+  const [allocSaving, setAllocSaving] = useState(false);
+  const [allocData, setAllocData] = useState<{
+    rootCompanyId: number;
+    groupMax: number;
+    groupActive: number;
+    companies: Array<{ id: number; name: string; parentCompanyId: number | null; activeEmployees: number; allocatedEmployees: number | null }>;
+  } | null>(null);
+  const [allocDraft, setAllocDraft] = useState<Record<number, string>>({});
   const [confirm, confirmNode] = useConfirm();
   const [confirmWithPassword, passwordConfirmNode] = usePasswordConfirm();
 
@@ -437,6 +450,78 @@ export function Companies({
 
   const isSubAdmin = !isSuper && companies.length > 0 && companies.every(c => (c as any).parentCompanyId != null);
   const canAddCompany = isSuper || (isEnterprise && !isSubAdmin);
+  const canDistributeSlots = (isEnterprise && !isSubAdmin) || (isSuper && Boolean(viewingParent));
+
+  const openAllocModal = async (rootId?: number) => {
+    setAllocOpen(true);
+    setAllocLoading(true);
+    try {
+      const q = rootId ? `?rootCompanyId=${rootId}` : '';
+      const r = await fetch(`/api/companies/allocations${q}`, { cache: 'no-store' });
+      const d = (await r.json()) as {
+        error?: string;
+        rootCompanyId: number;
+        groupMax: number;
+        groupActive: number;
+        companies: Array<{ id: number; name: string; parentCompanyId: number | null; activeEmployees: number; allocatedEmployees: number | null }>;
+      };
+      if (!r.ok) {
+        flash(d.error || 'Could not load employee slot distribution.');
+        setAllocOpen(false);
+        return;
+      }
+      setAllocData(d);
+      const draft: Record<number, string> = {};
+      for (const c of d.companies || []) {
+        draft[c.id] = c.allocatedEmployees == null ? '' : String(c.allocatedEmployees);
+      }
+      setAllocDraft(draft);
+    } catch {
+      flash('Could not load employee slot distribution.');
+      setAllocOpen(false);
+    } finally {
+      setAllocLoading(false);
+    }
+  };
+
+  const saveAllocations = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!allocData) return;
+    setAllocSaving(true);
+    try {
+      const allocations = allocData.companies.map(c => ({
+        companyId: c.id,
+        allocatedEmployees: allocDraft[c.id]?.trim() ? Number(allocDraft[c.id].trim()) : null,
+      }));
+      const r = await apiFetch('/api/companies/allocations', {
+        method: 'PUT',
+        body: JSON.stringify({ rootCompanyId: allocData.rootCompanyId, allocations }),
+      });
+      const d = (await r.json()) as {
+        error?: string;
+        rootCompanyId: number;
+        groupMax: number;
+        groupActive: number;
+        companies: Array<{ id: number; name: string; parentCompanyId: number | null; activeEmployees: number; allocatedEmployees: number | null }>;
+      };
+      if (!r.ok) {
+        flash(d.error || 'Could not save employee slot distribution.');
+        return;
+      }
+      const byId = new Map<number, number | null>(
+        (d.companies || []).map((c: { id: number; allocatedEmployees: number | null }) => [Number(c.id), c.allocatedEmployees]),
+      );
+      setCompanies(
+        companies.map(c => (byId.has(Number(c.id)) ? { ...c, allocatedEmployees: byId.get(Number(c.id)) ?? null } : c)),
+      );
+      setAllocOpen(false);
+      flash('Employee slot distribution updated.');
+    } catch {
+      flash('Could not save employee slot distribution.');
+    } finally {
+      setAllocSaving(false);
+    }
+  };
 
   return (
     <>
@@ -445,15 +530,26 @@ export function Companies({
         title="Companies"
         desc="Manage legal entities, offices and company focal persons."
       >
-        {canAddCompany && (
-          <button
-            type="button"
-            className="primary-btn"
-            onClick={() => setAddingCompany(true)}
-          >
-            <Icon name="plus" /> Add company
-          </button>
-        )}
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          {canDistributeSlots && (
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => openAllocModal(viewingParent ? Number(viewingParent.id) : undefined)}
+            >
+              Distribute Employee Slots
+            </button>
+          )}
+          {canAddCompany && (
+            <button
+              type="button"
+              className="primary-btn"
+              onClick={() => setAddingCompany(true)}
+            >
+              <Icon name="plus" /> Add company
+            </button>
+          )}
+        </div>
       </PageHeader>
 
       <Tabs
@@ -846,6 +942,98 @@ export function Companies({
           onClose={() => setPayrollRulesOpen(false)}
           onSaved={() => setReloadKey(k => k + 1)}
         />
+      )}
+
+      {allocOpen && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={e => {
+            if (e.currentTarget === e.target) setAllocOpen(false);
+          }}
+        >
+          <div className="modal" style={{ maxWidth: '640px' }}>
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">ENTERPRISE SHARED POOL</p>
+                <h2>Distribute Employee Slots</h2>
+              </div>
+              <button type="button" className="modal-close-btn" onClick={() => setAllocOpen(false)}>×</button>
+            </div>
+            <div className="modal-body">
+              {allocLoading || !allocData ? (
+                <p style={{ color: '#64748b', fontSize: 13 }}>Loading group companies and employee usage…</p>
+              ) : (
+                <form onSubmit={saveAllocations}>
+                  {(() => {
+                    const reserved = allocData.companies.reduce((sum, c) => {
+                      const raw = allocDraft[c.id]?.trim();
+                      const val = raw ? Number(raw) : 0;
+                      return sum + Math.max(c.activeEmployees, Number.isFinite(val) ? val : 0);
+                    }, 0);
+                    const over = allocData.groupMax > 0 && reserved > allocData.groupMax;
+                    const belowActive = allocData.companies.some(c => {
+                      const raw = allocDraft[c.id]?.trim();
+                      return raw !== '' && raw !== undefined && Number(raw) < c.activeEmployees;
+                    });
+                    return (
+                      <>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: '12px 14px', borderRadius: 12, background: over ? '#fef2f2' : '#f8fafc', border: `1px solid ${over ? '#fecaca' : '#e2e8f0'}`, marginBottom: 14 }}>
+                          <div>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: '#0f172a' }}>
+                              Shared Group Pool: {allocData.groupActive} active / {allocData.groupMax > 0 ? allocData.groupMax : 'Unlimited'} total
+                            </div>
+                            <div style={{ fontSize: 12, color: over ? '#dc2626' : '#64748b', marginTop: 2 }}>
+                              Allocated + unallocated active: <strong>{reserved}</strong> {allocData.groupMax > 0 ? `/ ${allocData.groupMax}` : ''}
+                              {over ? ' — exceeds group limit!' : allocData.groupMax > 0 ? ` (${Math.max(0, allocData.groupMax - reserved)} remaining)` : ''}
+                            </div>
+                          </div>
+                        </div>
+
+                        <p style={{ fontSize: 12.5, color: '#64748b', margin: '0 0 12px' }}>
+                          Assign an explicit employee cap per company, or leave blank to share from the remaining unallocated pool.
+                        </p>
+
+                        <div style={{ display: 'grid', gap: 10, maxHeight: 340, overflowY: 'auto', marginBottom: 16 }}>
+                          {allocData.companies.map(c => {
+                            const raw = allocDraft[c.id] ?? '';
+                            const invalidMin = raw.trim() !== '' && Number(raw) < c.activeEmployees;
+                            return (
+                              <div key={c.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 12px', borderRadius: 10, border: `1px solid ${invalidMin ? '#fecaca' : '#e2e8f0'}`, background: '#fff' }}>
+                                <div>
+                                  <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
+                                    {c.name} {c.parentCompanyId == null ? <span style={{ fontSize: 11, color: '#2563eb', fontWeight: 600 }}>(Head)</span> : <span style={{ fontSize: 11, color: '#64748b', fontWeight: 500 }}>(Subcompany)</span>}
+                                  </div>
+                                  <div style={{ fontSize: 12, color: invalidMin ? '#dc2626' : '#64748b' }}>
+                                    {c.activeEmployees} active employee(s){invalidMin ? ` — minimum ${c.activeEmployees}` : ''}
+                                  </div>
+                                </div>
+                                <input
+                                  type="number"
+                                  min={c.activeEmployees}
+                                  placeholder="Flexible"
+                                  value={raw}
+                                  onChange={e => setAllocDraft(prev => ({ ...prev, [c.id]: e.target.value }))}
+                                  style={{ width: 120, height: 36, borderRadius: 8, border: '1px solid #cbd5e1', padding: '0 10px', fontSize: 13, textAlign: 'right' }}
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                          <button type="button" className="secondary-btn" onClick={() => setAllocOpen(false)}>Cancel</button>
+                          <button type="submit" className="primary-btn" disabled={allocSaving || over || belowActive}>
+                            {allocSaving ? 'Saving…' : 'Save Distribution'}
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {confirmNode}

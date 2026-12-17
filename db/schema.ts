@@ -32,6 +32,8 @@ export const companies = mysqlTable('companies', {
   focalPersonEmail: varchar('focal_person_email', { length: 191 }).notNull(),
   phone: varchar('phone', { length: 64 }).notNull(),
   website: varchar('website', { length: 255 }),
+  parentCompanyId: int('parent_company_id'),
+  allocatedEmployees: int('allocated_employees'),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: epochMs('created_at').notNull(),
   logoUrl: varchar('logo_url', { length: 512 }),

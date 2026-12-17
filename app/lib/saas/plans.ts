@@ -28,9 +28,30 @@ export {
 
 const db = () => (getRuntimeEnv() as unknown as { DB: DbClient }).DB;
 
-export async function loadCompanyEntitlement(companyId: number | null | undefined): Promise<CompanyEntitlement | null> {
+export async function loadCompanyEntitlement(
+  companyId: number | null | undefined,
+  skipParentCheck = false,
+): Promise<CompanyEntitlement | null> {
   if (companyId == null || !Number.isFinite(Number(companyId))) return null;
   const cid = Number(companyId);
+
+  if (!skipParentCheck) {
+    const pRow = await db()
+      .prepare('SELECT parent_company_id FROM companies WHERE id = ?')
+      .bind(cid)
+      .first<{ parent_company_id: number | null }>()
+      .catch(() => null);
+    if (pRow?.parent_company_id != null) {
+      const parentEnt = await loadCompanyEntitlement(Number(pRow.parent_company_id), true);
+      // If parent company downgraded from Enterprise or is blocked/expired, subcompanies inherit parent's restrictions.
+      if (parentEnt && (parentEnt.isBlocked || parentEnt.planCode !== 'enterprise')) {
+        return {
+          ...parentEnt,
+          companyId: cid,
+        };
+      }
+    }
+  }
 
   const row = await db()
     .prepare(
@@ -150,6 +171,10 @@ export async function checkEmployeeLimit(
   planName: string | null;
   extraEmployeePrice: number;
   currency: string;
+  reason?: 'group_limit' | 'allocated_limit';
+  allocatedSlots?: number | null;
+  groupCurrent?: number;
+  groupMax?: number;
 }> {
   const ent = await loadCompanyEntitlement(companyId);
   if (!ent || ent.isBlocked) {
@@ -162,10 +187,6 @@ export async function checkEmployeeLimit(
       currency: ent?.currency ?? 'USD',
     };
   }
-  let effectiveEnt = ent;
-  let effectiveMax = ent.maxEmployees;
-  let countSql = `SELECT COUNT(*) AS cnt FROM employees WHERE company_id = ? AND lower(status) NOT IN ('terminated', 'resigned', 'inactive')`;
-  let countBinds: number[] = [companyId];
 
   if (ent.planCode === 'enterprise') {
     const grp = await db()
@@ -174,8 +195,9 @@ export async function checkEmployeeLimit(
       .first<{ root_id: number }>()
       .catch(() => null);
     const rootId = Number(grp?.root_id ?? companyId);
+    let effectiveEnt = ent;
     if (rootId !== companyId) {
-      const rootEnt = await loadCompanyEntitlement(rootId);
+      const rootEnt = await loadCompanyEntitlement(rootId, true);
       if (rootEnt && !rootEnt.isBlocked) effectiveEnt = rootEnt;
     }
     const extraRow = await db()
@@ -190,35 +212,107 @@ export async function checkEmployeeLimit(
       .bind(rootId, rootId)
       .first<{ extra_total: number }>()
       .catch(() => null);
-    if (effectiveEnt.baseMaxEmployees > 0) {
-      effectiveMax = effectiveEnt.baseMaxEmployees + Math.max(0, Number(extraRow?.extra_total ?? effectiveEnt.extraEmployees));
+    const groupMax =
+      effectiveEnt.baseMaxEmployees > 0
+        ? effectiveEnt.baseMaxEmployees + Math.max(0, Number(extraRow?.extra_total ?? effectiveEnt.extraEmployees))
+        : 0;
+
+    if (!groupMax || groupMax <= 0) {
+      return {
+        allowed: true,
+        current: 0,
+        max: 0,
+        planName: effectiveEnt.planName,
+        extraEmployeePrice: effectiveEnt.extraEmployeePrice,
+        currency: effectiveEnt.currency,
+      };
     }
-    countSql = `SELECT COUNT(*) AS cnt FROM employees WHERE company_id IN (SELECT id FROM companies WHERE id = ? OR parent_company_id = ?) AND lower(status) NOT IN ('terminated', 'resigned', 'inactive')`;
-    countBinds = [rootId, rootId];
+
+    const groupRows = (
+      await db()
+        .prepare(
+          `SELECT c.id, c.allocated_employees,
+                  (SELECT COUNT(*) FROM employees e
+                    WHERE e.company_id = c.id
+                      AND lower(e.status) NOT IN ('terminated', 'resigned', 'inactive')) AS active_cnt
+             FROM companies c
+            WHERE c.id = ? OR c.parent_company_id = ?`,
+        )
+        .bind(rootId, rootId)
+        .all<{ id: number; allocated_employees: number | null; active_cnt: number }>()
+    ).results ?? [];
+
+    const groupCurrent = groupRows.reduce((sum, r) => sum + Number(r.active_cnt ?? 0), 0);
+    const target = groupRows.find(r => Number(r.id) === companyId);
+    const targetActive = Number(target?.active_cnt ?? 0);
+    const allocatedSlots = target?.allocated_employees == null ? null : Number(target.allocated_employees);
+    const groupOk = groupCurrent + additionalCount <= groupMax;
+
+    if (allocatedSlots != null) {
+      const slotOk = targetActive + additionalCount <= allocatedSlots;
+      const allowed = groupOk && slotOk;
+      return {
+        allowed,
+        current: slotOk ? groupCurrent : targetActive,
+        max: slotOk ? groupMax : allocatedSlots,
+        planName: effectiveEnt.planName,
+        extraEmployeePrice: effectiveEnt.extraEmployeePrice,
+        currency: effectiveEnt.currency,
+        reason: !slotOk ? 'allocated_limit' : !groupOk ? 'group_limit' : undefined,
+        allocatedSlots,
+        groupCurrent,
+        groupMax,
+      };
+    }
+
+    const reservedByOthers = groupRows
+      .filter(r => Number(r.id) !== companyId)
+      .reduce((sum, r) => {
+        const act = Number(r.active_cnt ?? 0);
+        const alloc = r.allocated_employees == null ? 0 : Number(r.allocated_employees);
+        return sum + Math.max(act, alloc);
+      }, 0);
+    const remainingPool = Math.max(0, groupMax - reservedByOthers);
+    const unallocatedOk = targetActive + additionalCount <= remainingPool;
+    const allowed = groupOk && unallocatedOk;
+
+    return {
+      allowed,
+      current: !unallocatedOk && groupOk ? targetActive : groupCurrent,
+      max: !unallocatedOk && groupOk ? remainingPool : groupMax,
+      planName: effectiveEnt.planName,
+      extraEmployeePrice: effectiveEnt.extraEmployeePrice,
+      currency: effectiveEnt.currency,
+      reason: !allowed ? (!unallocatedOk && groupOk ? 'allocated_limit' : 'group_limit') : undefined,
+      allocatedSlots: null,
+      groupCurrent,
+      groupMax,
+    };
   }
 
+  const effectiveMax = ent.maxEmployees;
   if (!effectiveMax || effectiveMax <= 0) {
     return {
       allowed: true,
       current: 0,
       max: 0,
-      planName: effectiveEnt.planName,
-      extraEmployeePrice: effectiveEnt.extraEmployeePrice,
-      currency: effectiveEnt.currency,
+      planName: ent.planName,
+      extraEmployeePrice: ent.extraEmployeePrice,
+      currency: ent.currency,
     };
   }
   const row = await db()
-    .prepare(countSql)
-    .bind(...countBinds)
+    .prepare(`SELECT COUNT(*) AS cnt FROM employees WHERE company_id = ? AND lower(status) NOT IN ('terminated', 'resigned', 'inactive')`)
+    .bind(companyId)
     .first<{ cnt: number }>();
   const current = Number(row?.cnt ?? 0);
   return {
     allowed: current + additionalCount <= effectiveMax,
     current,
     max: effectiveMax,
-    planName: effectiveEnt.planName,
-    extraEmployeePrice: effectiveEnt.extraEmployeePrice,
-    currency: effectiveEnt.currency,
+    planName: ent.planName,
+    extraEmployeePrice: ent.extraEmployeePrice,
+    currency: ent.currency,
   };
 }
 
