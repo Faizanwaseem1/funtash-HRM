@@ -11,7 +11,7 @@ import b2Client from './b2-client';
  * Files larger than MAX_FILE_BYTES are refused with a clear error (never saved as a fake entry).
  */
 export const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
-const CHUNK = 512 * 1024;
+const CHUNK = 256 * 1024;
 const D1_PREFIX = 'd1:';
 
 const BUCKET = process.env.B2_BUCKET_NAME || '';
@@ -25,11 +25,15 @@ let tablesReady = false;
 async function ensureTables() {
   if (tablesReady) return;
   await db().batch([
-    db().prepare(`CREATE TABLE IF NOT EXISTS stored_files (
-      key VARCHAR(255) PRIMARY KEY, file_name VARCHAR(255) NOT NULL, mime VARCHAR(191) NOT NULL, size INT NOT NULL,
-      chunks INT NOT NULL, created_at BIGINT NOT NULL)`),
-    db().prepare(`CREATE TABLE IF NOT EXISTS stored_file_chunks (
-      key VARCHAR(255) NOT NULL, idx INT NOT NULL, data LONGBLOB NOT NULL, PRIMARY KEY (key, idx))`),
+    db().prepare(
+      'CREATE TABLE IF NOT EXISTS stored_files (' +
+        '`key` VARCHAR(255) PRIMARY KEY, file_name VARCHAR(255) NOT NULL, mime VARCHAR(191) NOT NULL, size INT NOT NULL, ' +
+        'chunks INT NOT NULL, created_at BIGINT NOT NULL)',
+    ),
+    db().prepare(
+      'CREATE TABLE IF NOT EXISTS stored_file_chunks (' +
+        '`key` VARCHAR(255) NOT NULL, idx INT NOT NULL, data LONGBLOB NOT NULL, PRIMARY KEY (`key`, idx))',
+    ),
   ]);
   tablesReady = true;
 }
@@ -46,9 +50,10 @@ export async function saveFile(file: File | undefined, prefix: string): Promise<
   if (!file || !file.size) return '';
   if (file.size > MAX_FILE_BYTES) throw new FileTooLargeError(file.name, file.size);
 
-  const safeName = `${prefix}-${Date.now()}-${file.name.replace(/[^\w.\-]/g, '_')}`;
+  const cleanName = (file.name || 'file').replace(/[^\w.\-]/g, '_').slice(-100);
+  const safeName = `${prefix}-${Date.now()}-${cleanName}`.slice(0, 240);
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const mime = file.type || 'application/octet-stream';
+  const mime = (file.type || 'application/octet-stream').slice(0, 190);
 
   if (isB2Configured()) {
     try {
@@ -63,11 +68,11 @@ export async function saveFile(file: File | undefined, prefix: string): Promise<
   const key = D1_PREFIX + safeName;
   const parts = Math.max(1, Math.ceil(bytes.length / CHUNK));
   const stmts = [
-    db().prepare('INSERT INTO stored_files (key, file_name, mime, size, chunks, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(key, file.name, mime, bytes.length, parts, Date.now()),
+    db().prepare('INSERT INTO stored_files (`key`, file_name, mime, size, chunks, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(key, (file.name || 'file').slice(0, 250), mime, bytes.length, parts, Date.now()),
   ];
   for (let i = 0; i < parts; i++) {
-    stmts.push(db().prepare('INSERT INTO stored_file_chunks (key, idx, data) VALUES (?, ?, ?)')
+    stmts.push(db().prepare('INSERT INTO stored_file_chunks (`key`, idx, data) VALUES (?, ?, ?)')
       .bind(key, i, Buffer.from(bytes.subarray(i * CHUNK, (i + 1) * CHUNK))));
   }
   await db().batch(stmts); // one transaction: all chunks or nothing
@@ -95,12 +100,14 @@ export async function fetchFileResponse(key: string, download: boolean): Promise
   if (key.startsWith(D1_PREFIX)) {
     try {
       await ensureTables();
-      const meta = await db().prepare('SELECT file_name, mime, chunks FROM stored_files WHERE key = ?').bind(key)
+      const meta = await db().prepare('SELECT file_name, mime, chunks FROM stored_files WHERE `key` = ?').bind(key)
         .first<{ file_name: string; mime: string; chunks: number }>();
       if (!meta) return null;
-      const rows = await db().prepare('SELECT data FROM stored_file_chunks WHERE key = ? ORDER BY idx').bind(key)
-        .all<{ data: ArrayBuffer | number[] }>();
-      const parts = (rows.results ?? []).map(r => (r.data instanceof ArrayBuffer ? new Uint8Array(r.data) : Uint8Array.from(r.data as number[])));
+      const rows = await db().prepare('SELECT data FROM stored_file_chunks WHERE `key` = ? ORDER BY idx').bind(key)
+        .all<{ data: ArrayBuffer | Uint8Array | number[] }>();
+      const parts = (rows.results ?? []).map(r =>
+        r.data instanceof Uint8Array ? r.data : r.data instanceof ArrayBuffer ? new Uint8Array(r.data) : Uint8Array.from(r.data as number[]),
+      );
       const total = parts.reduce((n, p) => n + p.length, 0);
       const out = new Uint8Array(total);
       let off = 0;

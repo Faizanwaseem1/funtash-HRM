@@ -141,7 +141,7 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
       if (token) headers.set('x-csrf-token', decodeURIComponent(token));
       const res = await fetch(`/api/companies/${company.id}/logo`, { method: 'POST', body: fd, headers });
       const data = await readJson(res);
-      if (!res.ok) throw new Error(data.error || 'Upload failed.');
+      if (!res.ok) throw new Error(data.error || `Upload failed (HTTP ${res.status}).`);
       flash('Logo updated.');
       setLogoBust(Date.now());
       await load();
@@ -211,7 +211,7 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
           {/* Logo */}
           <div style={{ display: 'grid', gap: 10, justifyItems: 'center', border: '1px solid #e2e8f0', borderRadius: 12, padding: 16, background: '#f8fafc' }}>
             <div style={{ width: 120, height: 120, borderRadius: 16, background: '#fff', border: '1px solid #e2e8f0', display: 'grid', placeItems: 'center', overflow: 'hidden' }}>
-              <img key={logoBust} src={preview} alt={`${company.name} logo`} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+              <img key={logoBust} src={preview} alt={`${company.name} logo`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             </div>
             <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden
               onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); }} />

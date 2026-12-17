@@ -60,7 +60,6 @@ export function CompanyCard({
           style={{
             background: '#ffffff',
             border: '1px solid #e2e8f0',
-            padding: '4px',
             boxShadow: '0 2px 8px rgba(0, 0, 0, 0.05)',
             display: 'flex',
             alignItems: 'center',
@@ -70,7 +69,7 @@ export function CompanyCard({
           }}
         >
           {company.logoUrl ? (
-            <img src={company.logoUrl} alt={company.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+            <img src={company.logoUrl} alt={company.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           ) : (
             company.logo || company.name.split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase() || 'CO'
           )}
