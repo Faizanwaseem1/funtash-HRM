@@ -381,14 +381,20 @@ export function Attendance({
   flash,
   selectedCompany,
   deviceId = '',
+  hasBiometric = true,
 }: {
   flash: (s: string) => void;
   selectedCompany?: string;
   /** Top-bar device filter ('' = all devices). Filtered on the server. */
   deviceId?: string;
+  hasBiometric?: boolean;
 }) {
-  const [tab, setTab] = useState<'Live punches' | 'Inspector' | 'Company'>('Live punches');
+  const [tab, setTab] = useState<'Live punches' | 'Inspector' | 'Company'>(hasBiometric ? 'Live punches' : 'Inspector');
   const [selectedInspectorCode] = useState<string>('');
+
+  useEffect(() => {
+    if (!hasBiometric && tab === 'Live punches') setTab('Inspector');
+  }, [hasBiometric, tab]);
 
   // ---------------------------------------------------------------- Export report (choose dates)
   const karachiToday = () =>
@@ -532,20 +538,26 @@ export function Attendance({
       <PageHeader
         eyebrow="TIME & ATTENDANCE"
         title="Attendance"
-        desc="Fingerprint and Face ID recognition automatically records check-in, check-out and working time."
+        desc={
+          hasBiometric
+            ? 'Fingerprint and Face ID recognition automatically records check-in, check-out and working time.'
+            : `Manual check-in / check-out${selectedCompany && selectedCompany !== 'All Companies' ? ` for ${selectedCompany}` : ''}. Use Fix in Employee Inspector to mark present or set check-in / check-out times.`
+        }
       >
-        <button
-          type="button"
-          className="secondary-btn"
-          onClick={openExport}
-        >
-          Export report
-        </button>
+        {hasBiometric && (
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={openExport}
+          >
+            Export report
+          </button>
+        )}
         <button
           type="button"
           className="primary-btn"
           onClick={() => setEmpExportOpen(true)}
-          style={{ marginLeft: 8 }}
+          style={hasBiometric ? { marginLeft: 8 } : undefined}
         >
           Employee attendance
         </button>
@@ -603,9 +615,9 @@ export function Attendance({
       <div className="panel" style={{ overflow: 'hidden', marginBottom: 16 }}>
         <Tabs
           tabs={[
-            { key: 'Live punches', label: 'Live biometric feed' },
-            { key: 'Inspector', label: 'Employee Inspector' },
-            { key: 'Company', label: 'Company Attendance' },
+            ...(hasBiometric ? [{ key: 'Live punches' as const, label: 'Live biometric feed' }] : []),
+            { key: 'Inspector' as const, label: 'Employee Inspector' },
+            { key: 'Company' as const, label: 'Company Attendance' },
           ]}
           value={tab}
           onChange={setTab}
@@ -613,7 +625,7 @@ export function Attendance({
       </div>
       {tab === 'Company' ? (
         <CompanyAttendanceGrid flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} />
-      ) : tab === 'Inspector' ? (
+      ) : tab === 'Inspector' || !hasBiometric ? (
         <AttendanceInspector preselectedCode={selectedInspectorCode} flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} />
       ) : (
         <LivePunchFeed flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} />

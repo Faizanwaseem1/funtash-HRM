@@ -20,11 +20,11 @@ export function BrandMark({ company, logoUrl }: { company?: string | null; logoU
     <div className="brand" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
       <div
         style={{
-          width: '36px', height: '36px', borderRadius: '9px', background: '#ffffff', overflow: 'hidden',
+          width: '36px', height: '36px', borderRadius: '9px', background: '#ffffff', padding: '4px',
           display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 12px rgba(0, 0, 0, 0.25)', flexShrink: 0,
         }}
       >
-        <img src={brandLogo(company, logoUrl)} alt={`${brandShortName(company)} logo`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        <img src={brandLogo(company, logoUrl)} alt={`${brandShortName(company)} logo`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
       </div>
       <span style={{ fontSize: '19px', fontWeight: 800, letterSpacing: '-0.02em', color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
         {brandShortName(company)} <span style={{ color: '#38bdf8' }}>HRM</span>
