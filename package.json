@@ -16,7 +16,9 @@
     "db:push": "drizzle-kit push",
     "db:migrate": "drizzle-kit migrate",
     "db:import-sqlite": "node scripts/sqlite-to-mysql.mjs",
-    "smtp:relay": "node scripts/smtp-relay.mjs"
+    "smtp:relay": "node scripts/smtp-relay.mjs",
+    "eod:scheduler": "node scripts/eod-local-scheduler.mjs",
+    "eod:tick": "node scripts/eod-local-scheduler.mjs --once"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1136.0",

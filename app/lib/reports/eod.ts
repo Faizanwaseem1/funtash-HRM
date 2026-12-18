@@ -910,7 +910,17 @@ async function processScheduledSlot(
  * For each enabled company: once its local time passes the send time, send today's report once.
  * Failed sends are retried automatically (up to 3 attempts, 15 minutes apart).
  */
+let tickInFlight: Promise<{ companyId: number; action: string }[]> | null = null;
+
 export async function schedulerTick(rt: EodRuntime, now = Date.now()) {
+  if (tickInFlight) return tickInFlight;
+  tickInFlight = runSchedulerTick(rt, now).finally(() => {
+    tickInFlight = null;
+  });
+  return tickInFlight;
+}
+
+async function runSchedulerTick(rt: EodRuntime, now = Date.now()) {
   await rt.DB.prepare(
     `INSERT INTO app_settings (\`key\`, value) VALUES ('eod_scheduler_last_tick', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)`,
   ).bind(String(now)).run();

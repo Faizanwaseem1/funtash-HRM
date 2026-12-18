@@ -1,8 +1,13 @@
 // HRM daily report scheduler. Secret EOD_CRON_SECRET must match the one set on the HRM worker.
 async function tick(env) {
+  const secret = String(env?.EOD_CRON_SECRET || '').trim();
+  if (!secret) {
+    console.error('EOD tick aborted: EOD_CRON_SECRET is not configured.');
+    return { status: 503, body: JSON.stringify({ error: 'EOD_CRON_SECRET is not configured on scheduler worker.' }) };
+  }
   const res = await env.HRM.fetch('https://hrm.internal/api/reports/eod/cron', {
     method: 'POST',
-    headers: { authorization: `Bearer ${env.EOD_CRON_SECRET}` },
+    headers: { authorization: `Bearer ${secret}` },
   });
   const text = await res.text();
   if (!res.ok) console.error('EOD tick failed', res.status, text);

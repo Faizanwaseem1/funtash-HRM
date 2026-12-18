@@ -277,8 +277,12 @@ export function EodReports({ flash }: { flash: (s: string) => void }) {
       {TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
   );
-  const on = Boolean(current?.enabled);
-  const times = current ? [current.sendTime, current.sendTime2].filter(Boolean).map(t => timeLabel(t as string)).join(' and ') : '';
+  const on = Boolean(current?.enabled || current?.attendanceReportEnabled);
+  const activeTimes = [
+    ...(current?.enabled ? [current.sendTime, current.sendTime2] : []),
+    ...(current?.attendanceReportEnabled ? [current.morningReportTime, current.eveningReportTime] : []),
+  ].filter(Boolean) as string[];
+  const times = Array.from(new Set(activeTimes)).map(t => timeLabel(t)).join(' and ');
 
   return (
     <section className="panel" style={{ marginTop: 28, padding: '22px 24px', borderRadius: 16 }}>
