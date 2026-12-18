@@ -210,8 +210,8 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 220px) 1fr', gap: 22, marginTop: 18, alignItems: 'start' }}>
           {/* Logo */}
           <div style={{ display: 'grid', gap: 10, justifyItems: 'center', border: '1px solid #e2e8f0', borderRadius: 12, padding: 16, background: '#f8fafc' }}>
-            <div style={{ width: 120, height: 120, borderRadius: 16, background: '#fff', border: '1px solid #e2e8f0', display: 'grid', placeItems: 'center', overflow: 'hidden' }}>
-              <img key={logoBust} src={preview} alt={`${company.name} logo`} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+            <div style={{ width: 120, height: 120, borderRadius: 16, background: '#fff', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
+              <img key={logoBust} src={preview} alt={`${company.name} logo`} style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' }} />
             </div>
             <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden
               onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); }} />

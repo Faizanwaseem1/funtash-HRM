@@ -60,17 +60,13 @@ export function CompanyCard({
           style={{
             background: '#ffffff',
             border: '1px solid #e2e8f0',
-            padding: '4px',
             boxShadow: '0 2px 8px rgba(0, 0, 0, 0.05)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
             borderRadius: '10px',
             overflow: 'hidden',
           }}
         >
           {company.logoUrl ? (
-            <img src={company.logoUrl} alt={company.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+            <img src={company.logoUrl} alt={company.name} style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' }} />
           ) : (
             company.logo || company.name.split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase() || 'CO'
           )}
@@ -561,108 +557,108 @@ export function Companies({
         value={tab}
         onChange={setTab}
       />
-        {tab === 'branches' ? (
-          <section className="panel" style={{ padding: '22px 24px', borderRadius: 16, border: '1px solid #e2e8f0' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Company Branches</h3>
-                <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
-                  Manage branches within your own company ({branchQuota.used}{branchQuota.max > 0 ? ` / ${branchQuota.max}` : ''} used{branchQuota.max === 0 ? ' · Unlimited' : ''}). Branches are private to your company.
-                </p>
-              </div>
+      {tab === 'branches' ? (
+        <section className="panel" style={{ padding: '22px 24px', borderRadius: 16, border: '1px solid #e2e8f0' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Company Branches</h3>
+              <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
+                Manage branches within your own company ({branchQuota.used}{branchQuota.max > 0 ? ` / ${branchQuota.max}` : ''} used{branchQuota.max === 0 ? ' · Unlimited' : ''}). Branches are private to your company.
+              </p>
             </div>
+          </div>
 
-            <form onSubmit={addBranch} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 18 }}>
-              <input
-                type="text"
-                required
-                placeholder="Branch name (e.g. Lahore Regional Office)"
-                value={newBranchName}
-                onChange={e => setNewBranchName(e.target.value)}
-                style={{ flex: '1 1 220px', height: 38, borderRadius: 8, border: '1px solid #cbd5e1', padding: '0 12px', fontSize: 13 }}
-              />
-              <input
-                type="text"
-                placeholder="Address / City (optional)"
-                value={newBranchAddress}
-                onChange={e => setNewBranchAddress(e.target.value)}
-                style={{ flex: '1 1 220px', height: 38, borderRadius: 8, border: '1px solid #cbd5e1', padding: '0 12px', fontSize: 13 }}
-              />
-              <button type="submit" className="primary-btn" disabled={savingBranch}>
-                {savingBranch ? 'Adding…' : '+ Add Branch'}
-              </button>
-            </form>
+          <form onSubmit={addBranch} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 18 }}>
+            <input
+              type="text"
+              required
+              placeholder="Branch name (e.g. Lahore Regional Office)"
+              value={newBranchName}
+              onChange={e => setNewBranchName(e.target.value)}
+              style={{ flex: '1 1 220px', height: 38, borderRadius: 8, border: '1px solid #cbd5e1', padding: '0 12px', fontSize: 13 }}
+            />
+            <input
+              type="text"
+              placeholder="Address / City (optional)"
+              value={newBranchAddress}
+              onChange={e => setNewBranchAddress(e.target.value)}
+              style={{ flex: '1 1 220px', height: 38, borderRadius: 8, border: '1px solid #cbd5e1', padding: '0 12px', fontSize: 13 }}
+            />
+            <button type="submit" className="primary-btn" disabled={savingBranch}>
+              {savingBranch ? 'Adding…' : '+ Add Branch'}
+            </button>
+          </form>
 
-            <div className="responsive-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Branch Name</th>
-                    <th>Address</th>
-                    <th>Source</th>
-                    <th>Actions</th>
+          <div className="responsive-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Branch Name</th>
+                  <th>Address</th>
+                  <th>Source</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {branches.map((b, i) => (
+                  <tr key={`${b.id}-${b.name}-${i}`}>
+                    <td><strong>{b.name}</strong></td>
+                    <td>{b.address || '—'}</td>
+                    <td>
+                      <span className="status-pill active">{b.fromEmployeesOnly ? 'From Employee Profile' : 'Configured Branch'}</span>
+                    </td>
+                    <td>
+                      {!b.fromEmployeesOnly ? (
+                        <button type="button" className="link-button" style={{ color: '#dc2626' }} onClick={() => deleteBranch(b.id, b.name)}>
+                          Remove
+                        </button>
+                      ) : (
+                        <small style={{ color: '#64748b' }}>Assigned to employees</small>
+                      )}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {branches.map((b, i) => (
-                    <tr key={`${b.id}-${b.name}-${i}`}>
-                      <td><strong>{b.name}</strong></td>
-                      <td>{b.address || '—'}</td>
-                      <td>
-                        <span className="status-pill active">{b.fromEmployeesOnly ? 'From Employee Profile' : 'Configured Branch'}</span>
-                      </td>
-                      <td>
-                        {!b.fromEmployeesOnly ? (
-                          <button type="button" className="link-button" style={{ color: '#dc2626' }} onClick={() => deleteBranch(b.id, b.name)}>
-                            Remove
-                          </button>
-                        ) : (
-                          <small style={{ color: '#64748b' }}>Assigned to employees</small>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {!branches.length && (
-                    <tr><td colSpan={4} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>No branches added yet.</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        ) : tab === 'settings' ? (
+                ))}
+                {!branches.length && (
+                  <tr><td colSpan={4} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>No branches added yet.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : tab === 'settings' ? (
         <>
           {!isStarter && (
-          <section className="panel" style={{ padding: '22px 24px', borderRadius: 16, marginBottom: 16, border: '1px solid #e2e8f0' }}>
-            <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Payroll rules</h3>
-            <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
-              Shift hours, grace periods, divisor mode, rounding, overtime and salary components per company.
-              Every change requires a reason and is written to the audit log.
-            </p>
-            <div style={{ display: 'flex', gap: 10, marginTop: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-              <select
-                value={payrollRulesCompanyId === '' ? '' : String(payrollRulesCompanyId)}
-                onChange={e => setPayrollRulesCompanyId(e.target.value === '' ? '' : Number(e.target.value))}
-                style={{ height: 36, borderRadius: 6, border: '1px solid #dfe5ec', padding: '0 10px', fontSize: 13, minWidth: 240 }}
-              >
-                <option value="">Pick a company…</option>
-                {companies.map(c => (
-                  <option key={c.id} value={String(c.id)}>{c.name}</option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="primary-btn"
-                disabled={payrollRulesCompanyId === ''}
-                onClick={() => setPayrollRulesOpen(true)}
-              >
-                <Icon name="settings" /> Open payroll rules
-              </button>
-            </div>
-          </section>
+            <section className="panel" style={{ padding: '22px 24px', borderRadius: 16, marginBottom: 16, border: '1px solid #e2e8f0' }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Payroll rules</h3>
+              <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
+                Shift hours, grace periods, divisor mode, rounding, overtime and salary components per company.
+                Every change requires a reason and is written to the audit log.
+              </p>
+              <div style={{ display: 'flex', gap: 10, marginTop: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+                <select
+                  value={payrollRulesCompanyId === '' ? '' : String(payrollRulesCompanyId)}
+                  onChange={e => setPayrollRulesCompanyId(e.target.value === '' ? '' : Number(e.target.value))}
+                  style={{ height: 36, borderRadius: 6, border: '1px solid #dfe5ec', padding: '0 10px', fontSize: 13, minWidth: 240 }}
+                >
+                  <option value="">Pick a company…</option>
+                  {companies.map(c => (
+                    <option key={c.id} value={String(c.id)}>{c.name}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  disabled={payrollRulesCompanyId === ''}
+                  onClick={() => setPayrollRulesOpen(true)}
+                >
+                  <Icon name="settings" /> Open payroll rules
+                </button>
+              </div>
+            </section>
           )}
           <SystemSettings flash={flash} onChanged={() => setReloadKey(k => k + 1)} />
           {hasReports && (
-          <section className="panel" style={{ marginTop: 16, padding: '22px 24px', borderRadius: 16, border: '1px solid #e2e8f0' }}>
+            <section className="panel" style={{ marginTop: 16, padding: '22px 24px', borderRadius: 16, border: '1px solid #e2e8f0' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4, color: '#382665' }}>
                 <Icon name="mail" size={18} />
                 <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Daily Attendance Email Report</h3>
@@ -677,192 +673,192 @@ export function Companies({
           )}
         </>
       ) : (
-      <>
+        <>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
-          gap: '14px',
-          marginBottom: '20px',
-        }}
-      >
-        <div className="panel" style={{ padding: '16px 18px', borderLeft: '4px solid #382665' }}>
-          <small
+          <div
             style={{
-              color: '#64748b',
-              fontSize: '11px',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.05em',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, 1fr)',
+              gap: '14px',
+              marginBottom: '20px',
             }}
           >
-            Total Companies
-          </small>
-          <div style={{ marginTop: '6px' }}>
-            <span style={{ fontSize: '26px', fontWeight: 700, color: '#0f172a', lineHeight: 1 }}>
-              {totalCompanies}
-            </span>
+            <div className="panel" style={{ padding: '16px 18px', borderLeft: '4px solid #382665' }}>
+              <small
+                style={{
+                  color: '#64748b',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                }}
+              >
+                Total Companies
+              </small>
+              <div style={{ marginTop: '6px' }}>
+                <span style={{ fontSize: '26px', fontWeight: 700, color: '#0f172a', lineHeight: 1 }}>
+                  {totalCompanies}
+                </span>
+              </div>
+            </div>
+
+            <div className="panel" style={{ padding: '16px 18px', borderLeft: '4px solid #16a34a' }}>
+              <small
+                style={{
+                  color: '#64748b',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                }}
+              >
+                Primary Organization
+              </small>
+              <div style={{ marginTop: '6px' }}>
+                <span
+                  style={{
+                    fontSize: '16px',
+                    fontWeight: 700,
+                    color: '#0f172a',
+                    lineHeight: 1.2,
+                    display: 'block',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {primaryCompany ? primaryCompany.name : 'None'}
+                </span>
+              </div>
+            </div>
+
+            <div className="panel" style={{ padding: '16px 18px', borderLeft: '4px solid #382665' }}>
+              <small
+                style={{
+                  color: '#64748b',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                }}
+              >
+                Assigned Staff
+              </small>
+              <div style={{ marginTop: '6px' }}>
+                <span style={{ fontSize: '26px', fontWeight: 700, color: '#0f172a', lineHeight: 1 }}>
+                  {totalEmployees}
+                </span>
+              </div>
+            </div>
+
+            <div className="panel" style={{ padding: '16px 18px', borderLeft: '4px solid #f59e0b' }}>
+              <small
+                style={{
+                  color: '#64748b',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                }}
+              >
+                Active Legal Entities
+              </small>
+              <div style={{ marginTop: '6px' }}>
+                <span style={{ fontSize: '26px', fontWeight: 700, color: '#0f172a', lineHeight: 1 }}>
+                  {activeCount}
+                </span>
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div className="panel" style={{ padding: '16px 18px', borderLeft: '4px solid #16a34a' }}>
-          <small
-            style={{
-              color: '#64748b',
-              fontSize: '11px',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.05em',
-            }}
-          >
-            Primary Organization
-          </small>
-          <div style={{ marginTop: '6px' }}>
-            <span
+          {companies.length > 2 && (
+            <div style={{ marginBottom: '16px' }}>
+              <div className="inline-search" style={{ maxWidth: '380px' }}>
+                <Icon name="search" />
+                <input
+                  placeholder="Search companies by name, location, or focal..."
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+
+          {viewingParent && (
+            <div className="panel" style={{ padding: '12px 16px', marginBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <button type="button" className="secondary-btn btn-sm" onClick={() => setViewingParent(null)}>
+                  ← All Companies
+                </button>
+                <strong style={{ fontSize: 14, color: '#0f172a' }}>
+                  Subcompanies of {viewingParent.name}
+                </strong>
+              </div>
+              {canAddCompany && (
+                <button type="button" className="primary-btn btn-sm" onClick={() => setAddingCompany(true)}>
+                  <Icon name="plus" /> Add Subcompany
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="company-grid">
+            {filteredCompanies
+              .filter(comp => {
+                if (isSubAdmin) return true;
+                if (viewingParent) return Number((comp as any).parentCompanyId) === Number(viewingParent.id);
+                return !(comp as any).parentCompanyId;
+              })
+              .map(comp => {
+                const subCount = companies.filter(c => Number((c as any).parentCompanyId) === Number(comp.id)).length;
+                const showSubBtn = !viewingParent && !isSubAdmin && (isSuper || isEnterprise) && !(comp as any).parentCompanyId;
+                return (
+                  <CompanyCard
+                    key={comp.id}
+                    company={comp}
+                    canDelete={isSuper || (isEnterprise && Boolean((comp as any).parentCompanyId))}
+                    subCount={subCount}
+                    onViewSubcompanies={showSubBtn ? () => setViewingParent(comp) : undefined}
+                    onEdit={c => setEditingCompany(c)}
+                    onDelete={handleDelete}
+                  />
+                );
+              })}
+          </div>
+
+          {filteredCompanies.length === 0 && (
+            <div
+              className="panel"
               style={{
-                fontSize: '16px',
-                fontWeight: 700,
-                color: '#0f172a',
-                lineHeight: 1.2,
-                display: 'block',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
+                padding: '40px 20px',
+                textAlign: 'center',
+                color: '#64748b',
+                marginTop: '16px',
               }}
             >
-              {primaryCompany ? primaryCompany.name : 'None'}
-            </span>
-          </div>
-        </div>
-
-        <div className="panel" style={{ padding: '16px 18px', borderLeft: '4px solid #382665' }}>
-          <small
-            style={{
-              color: '#64748b',
-              fontSize: '11px',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.05em',
-            }}
-          >
-            Assigned Staff
-          </small>
-          <div style={{ marginTop: '6px' }}>
-            <span style={{ fontSize: '26px', fontWeight: 700, color: '#0f172a', lineHeight: 1 }}>
-              {totalEmployees}
-            </span>
-          </div>
-        </div>
-
-        <div className="panel" style={{ padding: '16px 18px', borderLeft: '4px solid #f59e0b' }}>
-          <small
-            style={{
-              color: '#64748b',
-              fontSize: '11px',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.05em',
-            }}
-          >
-            Active Legal Entities
-          </small>
-          <div style={{ marginTop: '6px' }}>
-            <span style={{ fontSize: '26px', fontWeight: 700, color: '#0f172a', lineHeight: 1 }}>
-              {activeCount}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {companies.length > 2 && (
-        <div style={{ marginBottom: '16px' }}>
-          <div className="inline-search" style={{ maxWidth: '380px' }}>
-            <Icon name="search" />
-            <input
-              placeholder="Search companies by name, location, or focal..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-            />
-          </div>
-        </div>
-      )}
-
-      {viewingParent && (
-        <div className="panel" style={{ padding: '12px 16px', marginBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <button type="button" className="secondary-btn btn-sm" onClick={() => setViewingParent(null)}>
-              ← All Companies
-            </button>
-            <strong style={{ fontSize: 14, color: '#0f172a' }}>
-              Subcompanies of {viewingParent.name}
-            </strong>
-          </div>
-          {canAddCompany && (
-            <button type="button" className="primary-btn btn-sm" onClick={() => setAddingCompany(true)}>
-              <Icon name="plus" /> Add Subcompany
-            </button>
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '12px' }}>
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
+                  <line x1="9" y1="22" x2="9" y2="22.01"></line>
+                  <line x1="15" y1="22" x2="15" y2="22.01"></line>
+                  <line x1="9" y1="6" x2="9" y2="6.01"></line>
+                  <line x1="15" y1="6" x2="15" y2="6.01"></line>
+                  <line x1="9" y1="10" x2="9" y2="10.01"></line>
+                  <line x1="15" y1="10" x2="15" y2="10.01"></line>
+                  <line x1="9" y1="14" x2="9" y2="14.01"></line>
+                  <line x1="15" y1="14" x2="15" y2="14.01"></line>
+                  <line x1="9" y1="18" x2="9" y2="18.01"></line>
+                  <line x1="15" y1="18" x2="15" y2="18.01"></line>
+                </svg>
+              </div>
+              <h3 style={{ margin: '0 0 6px', color: '#0f172a' }}>No companies found</h3>
+              <p style={{ margin: 0, fontSize: '13px' }}>
+                {search ? 'Try adjusting your search terms.' : 'Click "Add company" to register your first company.'}
+              </p>
+            </div>
           )}
-        </div>
-      )}
 
-      <div className="company-grid">
-        {filteredCompanies
-          .filter(comp => {
-            if (isSubAdmin) return true;
-            if (viewingParent) return Number((comp as any).parentCompanyId) === Number(viewingParent.id);
-            return !(comp as any).parentCompanyId;
-          })
-          .map(comp => {
-            const subCount = companies.filter(c => Number((c as any).parentCompanyId) === Number(comp.id)).length;
-            const showSubBtn = !viewingParent && !isSubAdmin && (isSuper || isEnterprise) && !(comp as any).parentCompanyId;
-            return (
-              <CompanyCard
-                key={comp.id}
-                company={comp}
-                canDelete={isSuper || (isEnterprise && Boolean((comp as any).parentCompanyId))}
-                subCount={subCount}
-                onViewSubcompanies={showSubBtn ? () => setViewingParent(comp) : undefined}
-                onEdit={c => setEditingCompany(c)}
-                onDelete={handleDelete}
-              />
-            );
-          })}
-      </div>
-
-      {filteredCompanies.length === 0 && (
-        <div
-          className="panel"
-          style={{
-            padding: '40px 20px',
-            textAlign: 'center',
-            color: '#64748b',
-            marginTop: '16px',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '12px' }}>
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
-              <line x1="9" y1="22" x2="9" y2="22.01"></line>
-              <line x1="15" y1="22" x2="15" y2="22.01"></line>
-              <line x1="9" y1="6" x2="9" y2="6.01"></line>
-              <line x1="15" y1="6" x2="15" y2="6.01"></line>
-              <line x1="9" y1="10" x2="9" y2="10.01"></line>
-              <line x1="15" y1="10" x2="15" y2="10.01"></line>
-              <line x1="9" y1="14" x2="9" y2="14.01"></line>
-              <line x1="15" y1="14" x2="15" y2="14.01"></line>
-              <line x1="9" y1="18" x2="9" y2="18.01"></line>
-              <line x1="15" y1="18" x2="15" y2="18.01"></line>
-            </svg>
-          </div>
-          <h3 style={{ margin: '0 0 6px', color: '#0f172a' }}>No companies found</h3>
-          <p style={{ margin: 0, fontSize: '13px' }}>
-            {search ? 'Try adjusting your search terms.' : 'Click "Add company" to register your first company.'}
-          </p>
-        </div>
-      )}
-
-      </>
+        </>
       )}
 
       {/* Edit Company Modal */}

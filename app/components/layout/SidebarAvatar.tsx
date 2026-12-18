@@ -17,8 +17,8 @@ export function SidebarAvatar({ name, logoUrl, size }: { name: string; logoUrl?:
   };
   if (logoUrl) {
     return (
-      <div style={{ ...base, background: '#fff', padding: 4, border: '2px solid #38bdf8', boxShadow: '0 2px 8px rgba(56,189,248,.35)' }}>
-        <img src={logoUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: '50%' }} />
+      <div style={{ ...base, background: '#fff', overflow: 'hidden', border: '2px solid #38bdf8', boxShadow: '0 2px 8px rgba(56,189,248,.35)' }}>
+        <img src={logoUrl} alt="" style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center', borderRadius: '50%' }} />
       </div>
     );
   }
