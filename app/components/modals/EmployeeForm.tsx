@@ -731,7 +731,88 @@ export function EmployeeForm({
     );
   }
 
-  // Step 5: documents. Files are uploaded right after the employee is created (none are required).
+  if (step === 5) {
+    return (
+      <>
+        <div className="doc-upload-banner">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 34, height: 34, borderRadius: 9, background: '#e0f2fe', color: '#0369a1', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="5" width="20" height="14" rx="2" /><line x1="2" y1="10" x2="22" y2="10" /></svg>
+            </div>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Payroll &amp; bank details</div>
+              <div style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
+                Optional bank account information for salary disbursement. Accessible only to authorized HR administrators.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="form-grid">
+          <label className="field">
+            <span>Bank Name</span>
+            <input
+              placeholder="e.g. Meezan Bank, HBL, UBL"
+              maxLength={120}
+              value={formData.bankName || ''}
+              onChange={e => setFormData({ ...formData, bankName: e.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            <span>Account Holder Name</span>
+            <input
+              placeholder="Full name as on bank account"
+              maxLength={191}
+              value={formData.bankAccountTitle || ''}
+              onChange={e => setFormData({ ...formData, bankAccountTitle: e.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            <span>Account Number / IBAN</span>
+            <input
+              placeholder="e.g. PK36MEZN0002110101234567"
+              maxLength={64}
+              value={formData.bankAccountNumber || ''}
+              onChange={e => setFormData({ ...formData, bankAccountNumber: e.target.value.toUpperCase().replace(/\s+/g, '') })}
+              style={{ fontFamily: formData.bankAccountNumber ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : undefined }}
+            />
+          </label>
+
+          <label className="field">
+            <span>Branch Name / Code</span>
+            <input
+              placeholder="e.g. Gulberg III Branch (0211)"
+              maxLength={128}
+              value={formData.bankBranch || ''}
+              onChange={e => setFormData({ ...formData, bankBranch: e.target.value })}
+            />
+          </label>
+
+          <div
+            style={{
+              gridColumn: '1 / -1',
+              padding: '12px 14px',
+              borderRadius: 10,
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              fontSize: 12,
+              color: '#475569',
+            }}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0" /></svg>
+            <span>Bank details are stored securely and restricted to authorized HR &amp; Payroll administrators.</span>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  // Step 6: documents. Files are uploaded right after the employee is created (none are required).
   const docFiles: Record<string, File[]> = formData.docFiles || {};
   const setDocFiles = (kind: string, files: File[]) =>
     setFormData({ ...formData, docFiles: { ...docFiles, [kind]: files } });

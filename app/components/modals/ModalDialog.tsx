@@ -15,9 +15,10 @@ const REG_STEPS = [
   { key: 2, label: 'Contact' },
   { key: 3, label: 'Job' },
   { key: 4, label: 'Education' },
-  { key: 5, label: 'Documents' },
+  { key: 5, label: 'Payroll' },
+  { key: 6, label: 'Documents' },
 ] as const;
-const LAST_STEP = 5;
+const LAST_STEP = 6;
 
 function designationLabel(d: any): string {
   return d?.title ?? d?.name ?? '';
@@ -50,8 +51,8 @@ export function ModalDialog({
   flash: (s: string) => void;
   hasDocuments?: boolean;
 }) {
-  const regSteps = hasDocuments ? REG_STEPS : REG_STEPS.filter(s => s.key !== 5);
-  const lastStep = hasDocuments ? LAST_STEP : 4;
+  const regSteps = hasDocuments ? REG_STEPS : REG_STEPS.filter(s => s.key !== 6);
+  const lastStep = hasDocuments ? LAST_STEP : 5;
   const [step, setStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [stepErrors, setStepErrors] = useState<string[]>([]);
@@ -79,7 +80,11 @@ export function ModalDialog({
     joined: new Date().toISOString().slice(0, 10),
     highestDegree: '',
     educationVerified: 'Pending',
-    // Documents chosen on step 3, per kind (uploaded after the employee is created).
+    bankName: '',
+    bankAccountTitle: '',
+    bankAccountNumber: '',
+    bankBranch: '',
+    // Documents chosen on step 6, per kind (uploaded after the employee is created).
     docFiles: {} as Record<string, File[]>,
     emergencyContact: {
       name: '',
@@ -141,6 +146,12 @@ export function ModalDialog({
     }
     if (checkStep === 4) {
       if (!form.highestDegree.trim()) errors.push('Highest Degree / Qualification');
+    }
+    if (checkStep === 5) {
+      const acct = String(form.bankAccountNumber || '').trim();
+      if (acct && !/^[A-Za-z0-9\-]{6,64}$/.test(acct)) {
+        errors.push('Account Number / IBAN (6–64 letters/digits)');
+      }
     }
     return errors;
   };
@@ -229,6 +240,10 @@ export function ModalDialog({
         if (empForm.status) fd.append('status', empForm.status);
         fd.append('highestDegree', empForm.highestDegree);
         fd.append('educationVerified', empForm.educationVerified);
+        if (empForm.bankName) fd.append('bankName', String(empForm.bankName).trim());
+        if (empForm.bankAccountTitle) fd.append('bankAccountTitle', String(empForm.bankAccountTitle).trim());
+        if (empForm.bankAccountNumber) fd.append('bankAccountNumber', String(empForm.bankAccountNumber).trim().toUpperCase());
+        if (empForm.bankBranch) fd.append('bankBranch', String(empForm.bankBranch).trim());
         fd.append('emergencyContact', JSON.stringify(empForm.emergencyContact));
         if (empForm.photo) fd.append('photo', empForm.photo);
 
@@ -306,6 +321,10 @@ export function ModalDialog({
           shiftEnd: empForm.shiftEnd || '',
           highestDegree: empForm.highestDegree,
           educationVerified: empForm.educationVerified,
+          bankName: String(empForm.bankName || '').trim(),
+          bankAccountTitle: String(empForm.bankAccountTitle || '').trim(),
+          bankAccountNumber: String(empForm.bankAccountNumber || '').trim().toUpperCase(),
+          bankBranch: String(empForm.bankBranch || '').trim(),
           nadraVerified: true,
           documents: {},
           doc_count: docCount,
@@ -352,7 +371,7 @@ export function ModalDialog({
         </div>
 
         {type === 'employee' && (
-          <Tabs tabs={regSteps} value={step as 1 | 2 | 3 | 4 | 5} onChange={k => handleTabClick(k)} />
+          <Tabs tabs={regSteps} value={step} onChange={k => handleTabClick(k)} />
         )}
 
         <div className="modal-body">

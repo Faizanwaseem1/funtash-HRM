@@ -190,6 +190,8 @@ export async function POST(request: Request) {
         gender: str('gender'), nationality: str('nationality'), bloodGroup: str('bloodGroup'),
         permanentAddress: str('permanentAddress'), status: str('status'),
         highestDegree: str('highestDegree'), educationVerified: str('educationVerified'),
+        bankName: str('bankName'), bankAccountTitle: str('bankAccountTitle'),
+        bankAccountNumber: str('bankAccountNumber'), bankBranch: str('bankBranch'),
         emergencyContact,
         photo: str('photo'),
       };
@@ -278,6 +280,14 @@ export async function POST(request: Request) {
     const emergencyPhoneDigits = (data.emergencyContact?.phone ?? '').replace(/\D/g, '');
     const emergencyWhatsappDigits = (data.emergencyContact?.whatsapp ?? '').replace(/\D/g, '');
 
+    const bankName = String(data.bankName ?? '').trim().slice(0, 120) || null;
+    const bankAccountTitle = String(data.bankAccountTitle ?? '').trim().slice(0, 191) || null;
+    const bankAccountNumber = String(data.bankAccountNumber ?? '').toUpperCase().replace(/\s+/g, '').slice(0, 64) || null;
+    const bankBranch = String(data.bankBranch ?? '').trim().slice(0, 128) || null;
+    if (bankAccountNumber && !/^[A-Za-z0-9\-]{6,64}$/.test(bankAccountNumber)) {
+      return NextResponse.json({ error: 'Account Number / IBAN must be 6–64 letters, numbers, or dashes.' }, { status: 400 });
+    }
+
     const initialStatus = normalizeStatus(data.status, 'active');
     const managerId = Number(data.reportingManagerId);
     const reportingManagerId = Number.isInteger(managerId) && managerId > 0 ? managerId : null;
@@ -290,12 +300,13 @@ export async function POST(request: Request) {
         personal_email, business_email, working_email,
         phone, whatsapp, whatsapp_verified, teams_id,
         highest_degree, education_verified, nadra_verified,
+        bank_name, bank_account_title, bank_account_number, bank_branch,
         emergency_name, emergency_relation, emergency_phone, emergency_whatsapp,
         cnic_doc, education_doc, experience_doc,
         employment_category, joined_at, probation_end_date, confirmation_date, shift_start, shift_end,
         status, created_at
       ) VALUES (
-        ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?,?,?, ?,?
+        ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?,?,?, ?,?
       )
     `).bind(
       employeeCode, companyId, designationId, data.department || null, data.branch || null, reportingManagerId,
@@ -306,6 +317,7 @@ export async function POST(request: Request) {
       data.whatsappVerified === 'Verified' ? 1 : 0, data.teamsId || null,
       data.highestDegree || null,
       data.educationVerified === 'Verified' ? 1 : 0, 0,
+      bankName, bankAccountTitle, bankAccountNumber, bankBranch,
       data.emergencyContact?.name || '',
       data.emergencyContact?.relation || '',
       emergencyPhoneDigits, emergencyWhatsappDigits || null,
