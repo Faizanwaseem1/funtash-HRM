@@ -568,7 +568,7 @@ export function Employees({
                 <th style={{ width: '17%' }}>WhatsApp / Phone</th>
                 <th style={{ width: '13%' }}>Documents & Edu</th>
                 <th style={{ width: '7%' }}>Status</th>
-                <th style={{ width: 56, textAlign: 'right' }} aria-label="Actions" />
+                <th style={{ width: 64, textAlign: 'right' }}>Action</th>
               </tr>
             </thead>
             <tbody>

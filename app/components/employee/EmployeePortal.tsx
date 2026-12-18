@@ -9,7 +9,8 @@ import { companyLogoSrc, getCompanyDetails, registerCompanies } from '@/app/type
 import { downloadHtmlAsPdf } from '@/app/lib/htmlToPdf';
 import { FEATURES } from '@/app/lib/features';
 import { VideoMeetings } from '@/app/components/meetings/VideoMeetings';
-import { DOC_KINDS, MAX_DOC_LABEL, docKindInfo, tooLargeFiles, type EmployeeDoc } from '@/app/lib/employees/document-kinds';
+import { DOC_KINDS, MAX_DOC_LABEL, tooLargeFiles, type EmployeeDoc } from '@/app/lib/employees/document-kinds';
+import { Icon, StatusBadge } from '@/app/components/common/ui-kit';
 import { EmployeeLoans } from '@/app/components/employees/EmployeeLoans';
 import { EmployeeAssets } from '@/app/components/inventory/EmployeeAssets';
 import { EmployeePerformanceView } from './EmployeePerformanceView';
@@ -69,14 +70,16 @@ export function EmployeePortal({
 
   // Check URL params for direct meeting / My Assets links on client mount
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const id = setTimeout(() => {
       if (FEATURES.videoMeetings && params.get('meeting')) {
         setActive('Meetings');
       }
       const tab = String(params.get('tab') || '');
       if (tab.toLowerCase() === 'assets' && hasAssets) setActive('Assets');
-    }
+    }, 0);
+    return () => clearTimeout(id);
   }, [hasAssets]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -195,7 +198,7 @@ export function EmployeePortal({
     punchCount: number;
     remarks: string;
   }[]>([]);
-  const [loadingAttendance, setLoadingAttendance] = useState(false);
+  const [, setLoadingAttendance] = useState(false);
 
   // Month & Year state for Attendance Calendar
   // Default to the current month (Pakistan time).
@@ -250,7 +253,6 @@ export function EmployeePortal({
     load();
     const t = window.setInterval(load, 60000);
     return () => { alive = false; window.clearInterval(t); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nowPk]);
 
   // Leave Form State
@@ -276,10 +278,10 @@ export function EmployeePortal({
 
   const loadLeaves = () => {
     apiFetch('/api/leaves')
-      .then(res => { if (!res.ok) throw new Error(); return res.json() as Promise<{ leaves?: any[] }>; })
+      .then(res => { if (!res.ok) throw new Error(); return res.json() as Promise<{ leaves?: Record<string, unknown>[] }>; })
       .then(data => {
         if (data && Array.isArray(data.leaves)) {
-          const mapped = data.leaves.map((l: any) => ({
+          const mapped = data.leaves.map(l => ({
             id: l.id,
             leaveType: l.leaveTypeName || l.leaveType || 'Leave',
             startsOn: l.startsOn,
@@ -302,14 +304,14 @@ export function EmployeePortal({
 
   const loadLeaveTypes = () => {
     apiFetch('/api/leave-types')
-      .then(r => { if (!r.ok) throw new Error(); return r.json() as Promise<{ leaveTypes?: any[] }>; })
+      .then(r => { if (!r.ok) throw new Error(); return r.json() as Promise<{ leaveTypes?: Record<string, unknown>[] }>; })
       .then(d => {
         if (d && Array.isArray(d.leaveTypes)) {
-          const active = d.leaveTypes.filter((t: any) => t.active !== false && t.active !== 0);
-          const mapped = active.map((t: any) => ({
-            id: t.id,
-            code: t.code,
-            name: t.name,
+          const active = d.leaveTypes.filter(t => t.active !== false && t.active !== 0);
+          const mapped = active.map(t => ({
+            id: Number(t.id),
+            code: String(t.code || ''),
+            name: String(t.name || ''),
             isPaid: !!t.isPaid,
             annualQuota: Number(t.annualQuota) || 0,
           }));
@@ -324,7 +326,7 @@ export function EmployeePortal({
 
   const loadBalances = () => {
     apiFetch('/api/leave-balances')
-      .then(r => { if (!r.ok) throw new Error(); return r.json() as Promise<{ balances?: any[] }>; })
+      .then(r => { if (!r.ok) throw new Error(); return r.json() as Promise<{ balances?: BalanceLite[] }>; })
       .then(d => {
         if (d && Array.isArray(d.balances)) setBalances(d.balances);
       })
@@ -332,12 +334,13 @@ export function EmployeePortal({
   };
 
   // Announcements & Holidays State
-  const [announcements, setAnnouncements] = useState<any[]>([]);
+  type AnnouncementRow = { id?: number | string; dbId?: number; title: string; body?: string; publishedAt?: string; publishedBy?: string; audience?: string; isPinned?: boolean; author?: string; category?: string };
+  const [announcements, setAnnouncements] = useState<AnnouncementRow[]>([]);
 
   // Only real announcements meant for this employee (their company, or addressed to them).
   const loadAnnouncements = () => {
     fetch('/api/announcements', { cache: 'no-store' })
-      .then(r => (r.ok ? (r.json() as Promise<{ announcements?: any[] }>) : { announcements: [] }))
+      .then(r => (r.ok ? (r.json() as Promise<{ announcements?: AnnouncementRow[] }>) : { announcements: [] }))
       .then(d => {
         setAnnouncements(Array.isArray(d?.announcements) ? d.announcements : []);
       })
@@ -387,7 +390,7 @@ export function EmployeePortal({
   const empNotifications: NotificationItem[] = useMemo(() => {
     const list: NotificationItem[] = [];
 
-    leaves.forEach((l: any) => {
+    leaves.forEach(l => {
       if (l.status === 'approved') {
         const id = `emp-leave-app-${l.id}`;
         if (!clearedNotifications.has(id)) {
@@ -418,7 +421,7 @@ export function EmployeePortal({
     });
 
     if (hasAnnouncements) {
-      announcements.slice(0, 3).forEach((a: any) => {
+      announcements.slice(0, 3).forEach(a => {
         const id = `emp-ann-${a.id || a.dbId}`;
         if (!clearedNotifications.has(id)) {
           list.push({
@@ -459,11 +462,11 @@ export function EmployeePortal({
     const empId = session.id;
     if (!empId) return;
     let active = true;
-    setLoadingPayslips(true);
     const monthStr = `${payYear}-${String(payMonthIndex + 1).padStart(2, '0')}`;
+    const timer = setTimeout(() => { if (active) setLoadingPayslips(true); }, 0);
     // Own payslip only: the server takes the employee from the login session.
     fetch(`/api/payroll/my?month=${monthStr}`, { cache: 'no-store' })
-      .then(res => res.json() as Promise<{ payslip?: any; pending?: boolean; draft?: boolean; error?: string }>)
+      .then(res => res.json() as Promise<{ payslip?: Record<string, unknown>; pending?: boolean; draft?: boolean; error?: string }>)
       .then(data => {
         if (!active) return;
         const mine = data.payslip;
@@ -485,12 +488,17 @@ export function EmployeePortal({
         const loanDeduction = Number(mine.loanDeduction) || 0;
         const gross = basic + accommodation + bonus + configuredAllowances + compensation + overtimePay;
         const net = Number(mine.netSalary);
-        let attendanceSnapshot: any = null;
-        try { attendanceSnapshot = JSON.parse(String(mine.attendanceBreakdown || '')); } catch {}
+        type SnapshotDay = { kind?: string; amount?: number; date?: string; label?: string };
+        type AttendanceSnapshot = {
+          deductedDays?: SnapshotDay[];
+          counts?: { presentDays?: number; paidLeaveDays?: number; unpaidLeaveDays?: number; absentDays?: number; totalHalfDays?: number; totalLateDays?: number };
+        };
+        let attendanceSnapshot: AttendanceSnapshot | null = null;
+        try { attendanceSnapshot = JSON.parse(String(mine.attendanceBreakdown || '')) as AttendanceSnapshot; } catch {}
         const dayBreakdown = Array.isArray(attendanceSnapshot?.deductedDays) ? attendanceSnapshot.deductedDays : [];
         const amountFor = (kind: string) => dayBreakdown
-          .filter((day: any) => day.kind === kind)
-          .reduce((sum: number, day: any) => sum + Number(day.amount || 0), 0);
+          .filter(day => day.kind === kind)
+          .reduce((sum, day) => sum + Number(day.amount || 0), 0);
         const attendanceCounts = attendanceSnapshot?.counts;
         const attendanceSummary = attendanceCounts
           ? `${attendanceCounts.presentDays ?? 0} present · ${attendanceCounts.paidLeaveDays ?? 0} paid leave · ${attendanceCounts.unpaidLeaveDays ?? 0} unpaid leave · ${attendanceCounts.absentDays ?? 0} absent · ${attendanceCounts.totalHalfDays ?? 0} half-day · ${attendanceCounts.totalLateDays ?? 0} late`
@@ -505,14 +513,14 @@ export function EmployeePortal({
             accommodation,
             medicalAllowance: 0,
             bonus,
-            bonusReason: mine.bonusReason || null,
+            bonusReason: (mine.bonusReason as string) || null,
             compensation,
-            compensationReason: mine.compensationReason || null,
+            compensationReason: (mine.compensationReason as string) || null,
             configuredAllowances,
             configuredDeductions,
             taxDeduction,
-            adjustmentReason: mine.adjustmentReason || null,
-            overtimeHours: mine.overtimeHours || '0h 00m',
+            adjustmentReason: (mine.adjustmentReason as string) || null,
+            overtimeHours: String(mine.overtimeHours || '0h 00m'),
             overtimePay,
             providentFund: pf,
             lateDeductions: Number(mine.lateDeduction) || 0,
@@ -527,21 +535,21 @@ export function EmployeePortal({
             paidLeaveDays: Number(attendanceCounts?.paidLeaveDays ?? 0),
             unpaidLeaveDays: Number(attendanceCounts?.unpaidLeaveDays ?? 0),
             attendanceSummary,
-            attendanceDetails: dayBreakdown.map((day: any) => ({
+            attendanceDetails: dayBreakdown.map(day => ({
               date: String(day.date || ''), status: String(day.kind || ''),
               deductionAmount: Number(day.amount || 0), deductionReason: String(day.label || ''),
             })),
             attendanceSnapshotAvailable: dayBreakdown.length > 0,
-            designation: mine.employeeDesignation || session.designation || '',
-            joinedAt: mine.joinedAt || '',
+            designation: String(mine.employeeDesignation || session.designation || ''),
+            joinedAt: String(mine.joinedAt || ''),
             grossSalary: gross,
             netSalary: Number.isFinite(net) ? net : gross - pf - configuredDeductions - taxDeduction - attendanceDeduction - loanDeduction,
             paymentDate: `${mm}/${yy}`,
             status: data.draft ? 'Draft' : 'Processed',
-            companyName: mine.company || '',
-            companyLogoUrl: mine.companyLogoUrl || null,
-            companyAddress: mine.companyAddress || '',
-            companyWebsite: mine.companyWebsite && mine.companyWebsite !== 'Not configured' ? mine.companyWebsite : '',
+            companyName: String(mine.company || ''),
+            companyLogoUrl: (mine.companyLogoUrl as string) || null,
+            companyAddress: String(mine.companyAddress || ''),
+            companyWebsite: mine.companyWebsite && mine.companyWebsite !== 'Not configured' ? String(mine.companyWebsite) : '',
           },
         ]);
       })
@@ -553,13 +561,14 @@ export function EmployeePortal({
       });
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [session.id, payMonthIndex, payYear]);
+  }, [session.id, session.designation, payMonthIndex, payYear]);
 
   // Use the same punch-based daily records used by payroll and the admin attendance inspector.
   useEffect(() => {
     let active = true;
-    setLoadingAttendance(true);
+    const timer = setTimeout(() => { if (active) setLoadingAttendance(true); }, 0);
     const mm = String(calMonth + 1).padStart(2, '0');
     const lastDay = new Date(calYear, calMonth + 1, 0).getDate();
     fetch(`/api/attendance/daily?from=${calYear}-${mm}-01&to=${calYear}-${mm}-${String(lastDay).padStart(2, '0')}`, { cache: 'no-store' })
@@ -579,6 +588,7 @@ export function EmployeePortal({
       });
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [calMonth, calYear]);
 
@@ -1298,7 +1308,7 @@ export function EmployeePortal({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
                 <div className="emp-metric-card">
                   <span style={{ fontSize: '12px', fontWeight: 500, color: '#64748b', display: 'block', marginBottom: '6px' }}>
-                    Today's Check-In
+                    Today&apos;s Check-In
                   </span>
                   <strong style={{ fontSize: '20px', fontWeight: 600, color: '#0f172a', display: 'block', marginBottom: '4px' }}>
                     {ov.todayIn || '—'}
@@ -1312,7 +1322,7 @@ export function EmployeePortal({
 
                 <div className="emp-metric-card">
                   <span style={{ fontSize: '12px', fontWeight: 500, color: '#64748b', display: 'block', marginBottom: '6px' }}>
-                    This Month's Attendance
+                    This Month&apos;s Attendance
                   </span>
                   <strong style={{ fontSize: '20px', fontWeight: 600, color: '#0f172a', display: 'block', marginBottom: '4px' }}>
                     {dayWord(ov.present)}
@@ -1352,7 +1362,7 @@ export function EmployeePortal({
                 <section className="panel" style={{ padding: '20px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', gap: 10 }}>
                     <div>
-                      <h2 style={{ fontSize: '15px', fontWeight: 600, color: '#0f172a', margin: 0 }}>This Week's Hours</h2>
+                      <h2 style={{ fontSize: '15px', fontWeight: 600, color: '#0f172a', margin: 0 }}>This Week&apos;s Hours</h2>
                       <span style={{ fontSize: '12px', color: '#64748b' }}>Check-in to check-out, Monday to Friday</span>
                     </div>
                     <span style={{ fontSize: '12px', fontWeight: 600, color: '#2563eb', background: '#eff6ff', padding: '4px 10px', borderRadius: '6px', border: '1px solid #bfdbfe', whiteSpace: 'nowrap' }}>
@@ -1440,7 +1450,7 @@ export function EmployeePortal({
                 {/* Today's shift */}
                 <section className="panel" style={{ padding: '18px 20px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', gap: 8 }}>
-                    <h2 style={{ fontSize: '14px', fontWeight: 600, color: '#0f172a', margin: 0 }}>Today's Shift</h2>
+                    <h2 style={{ fontSize: '14px', fontWeight: 600, color: '#0f172a', margin: 0 }}>Today&apos;s Shift</h2>
                     {(() => {
                       const [txt, c, bg, bd] = ov.todayOut
                         ? ['Checked out', '#475569', '#f1f5f9', '#e2e8f0']
@@ -1771,7 +1781,7 @@ export function EmployeePortal({
                         </div>
                         <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
                           {l.startsOn}{l.endsOn && l.endsOn !== l.startsOn ? ' → ' + l.endsOn : ''}
-                          {(l as any).isHalfDay ? ` · ${(l as any).halfDaySession || 'Half'}` : ''}
+                          {(l as PersonalLeave & { isHalfDay?: boolean; halfDaySession?: string }).isHalfDay ? ` · ${(l as PersonalLeave & { halfDaySession?: string }).halfDaySession || 'Half'}` : ''}
                           {l.reason ? ' · ' + l.reason : ''}
                         </div>
                         <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px' }}>
@@ -1918,22 +1928,20 @@ export function EmployeePortal({
                           <td><strong>₨ {slip.netSalary.toLocaleString()}</strong></td>
                           <td>
                             {slip.status === 'Draft' ? (
-                              <span title="Live estimate. Amounts can change until HR processes payroll." style={{ padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600, background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a' }}>
-                                ◷ Draft
-                              </span>
+                              <StatusBadge status="draft" label="Draft" title="Live estimate. Amounts can change until HR processes payroll." />
                             ) : (
-                              <span style={{ padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600, background: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0' }}>
-                                ✓ {slip.status}
-                              </span>
+                              <StatusBadge status="paid" label={slip.status} />
                             )}
                           </td>
                           <td>
                             <button
                               type="button"
-                              className="action-row-btn"
+                              className="secondary-btn btn-sm"
                               onClick={() => setSelectedSlip(slip)}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                             >
-                              View Payslip →
+                              <Icon name="eye" size={13} />
+                              View Payslip
                             </button>
                           </td>
                         </tr>
@@ -2038,9 +2046,13 @@ export function EmployeePortal({
                                 {files.map(d => {
                                   const url = `/api/employees/documents?key=${encodeURIComponent(d.fileKey)}`;
                                   return (
-                                    <div key={d.id} style={{ display: 'inline-flex', gap: 4 }}>
-                                      <button type="button" className="action-row-btn" onClick={() => window.open(url, '_blank')}>View</button>
-                                      <button type="button" className="action-row-btn" onClick={() => window.open(url + '&download=1', '_blank')}>⬇</button>
+                                    <div key={d.id} style={{ display: 'inline-flex', gap: 5 }}>
+                                      <button type="button" className="secondary-btn btn-sm" onClick={() => window.open(url, '_blank')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                        <Icon name="eye" size={13} />View
+                                      </button>
+                                      <button type="button" className="secondary-btn btn-sm" aria-label={`Download ${d.fileName}`} onClick={() => window.open(url + '&download=1', '_blank')}>
+                                        <Icon name="download" size={13} />
+                                      </button>
                                     </div>
                                   );
                                 })}
@@ -2139,7 +2151,7 @@ export function EmployeePortal({
                       No announcements posted at this time.
                     </div>
                   ) : (
-                    announcements.map((a: any) => (
+                    announcements.map(a => (
                       <div
                         key={a.id || a.dbId}
                         style={{
@@ -2453,7 +2465,6 @@ export function EmployeePortal({
 
         // mode 'download' = real PDF file (upright A4, no print dialog). mode 'print' = browser print, also upright A4.
         const handleDownloadPDF = (mode: 'download' | 'print' = 'download') => {
-          const origin = typeof window !== 'undefined' ? window.location.origin : '';
           const logoSrc = companyLogoSrc(compInfo, true);
 
           const printHtml = `
@@ -2884,12 +2895,12 @@ export function EmployeePortal({
                 try {
                   printWindow.focus();
                   printWindow.print();
-                } catch (e) {}
+                } catch { /* ignore */ }
               }, 400);
             } else {
               flash('Please allow popups to print/download the salary slip.');
             }
-          } catch (winErr) {
+          } catch {
             flash('Failed to trigger print dialog. Please try again.');
           }
           };

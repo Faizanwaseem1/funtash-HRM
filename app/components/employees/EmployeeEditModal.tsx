@@ -94,6 +94,7 @@ const TABS = [
   { key: 'job', label: 'Job' },
   { key: 'education', label: 'Education' },
   { key: 'documents', label: 'Documents' },
+  { key: 'payroll', label: 'Payroll' },
   { key: 'portal', label: 'Portal Login' },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
@@ -109,7 +110,7 @@ import { PhotoPicker } from '@/app/components/common/PhotoPicker';
 import { EmployeeDocuments } from './EmployeeDocuments';
 import { InactivationModal } from './InactivationModal';
 import { apiFetch } from '@/app/lib/leave/csrf-client';
-import { Tabs, useConfirm } from '@/app/components/common/ui-kit';
+import { Tabs, useConfirm, Icon, StatusBadge } from '@/app/components/common/ui-kit';
 
 export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = true }: Props) {
   const [form, setForm] = useState<any>(null);
@@ -227,6 +228,10 @@ export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = t
       confirmationDate: (employee as any).confirmationDate ?? (employee as any).confirmation_date ?? '',
       shiftStart: (employee as any).shiftStart ?? (employee as any).shift_start ?? '',
       shiftEnd: (employee as any).shiftEnd ?? (employee as any).shift_end ?? '',
+      bankName: (employee as any).bankName ?? (employee as any).bank_name ?? '',
+      bankAccountTitle: (employee as any).bankAccountTitle ?? (employee as any).bank_account_title ?? '',
+      bankAccountNumber: (employee as any).bankAccountNumber ?? (employee as any).bank_account_number ?? '',
+      bankBranch: (employee as any).bankBranch ?? (employee as any).bank_branch ?? '',
       highestDegree: employee.highestDegree ?? '',
       educationVerified: employee.educationVerified ?? 'Pending',
       nadraVerified: employee.nadraVerified ?? false,
@@ -366,12 +371,39 @@ export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = t
       className="modal-backdrop"
       onMouseDown={e => { if (e.currentTarget === e.target) onClose(); }}
     >
-      <div className="modal" style={{ maxWidth: '840px' }}>
+      <div className="modal" style={{ maxWidth: '860px', borderRadius: 14, overflow: 'hidden' }}>
         {/* Header */}
-        <div className="modal-header">
-          <div>
-            <p className="eyebrow">EDIT PROFILE</p>
-            <h2 style={{ fontSize: 17 }}>{employee.name}</h2>
+        <div className="modal-header" style={{ background: 'linear-gradient(to right, #ffffff, #f8fafc)', padding: '18px 24px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <span
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 10,
+                background: 'linear-gradient(135deg, #eef2ff, #dbeafe)',
+                color: '#1e3a8a',
+                display: 'grid',
+                placeItems: 'center',
+                fontWeight: 800,
+                fontSize: 13,
+                flexShrink: 0,
+                border: '1px solid #e2e8f0',
+              }}
+            >
+              {employee.initials || (employee.name || 'EM').slice(0, 2).toUpperCase()}
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>EDIT EMPLOYEE PROFILE</p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                <h2 style={{ fontSize: 17.5, margin: 0, color: '#0f172a' }}>{employee.name}</h2>
+                {form.staffId && (
+                  <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#f1f5f9', color: '#475569' }}>
+                    {form.staffId}
+                  </span>
+                )}
+                <StatusBadge status={form.status || 'active'} />
+              </div>
+            </div>
           </div>
           <button type="button" className="modal-close-btn" aria-label="Close" onClick={onClose}>
             ×
@@ -382,7 +414,7 @@ export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = t
         <Tabs tabs={hasDocuments ? TABS : TABS.filter(t => t.key !== 'documents')} value={tab} onChange={setTab} />
 
         {/* Body */}
-        <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignContent: 'start', minHeight: 380 }}>
+        <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14, alignContent: 'start', minHeight: 380, padding: '20px 24px', background: '#ffffff' }}>
           {tab === 'personal' && (
             <>
               <TabHeading title="Personal details" desc="Identity and basic information." />
@@ -857,6 +889,69 @@ export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = t
             </>
           )}
 
+          {tab === 'payroll' && (
+            <>
+              <TabHeading title="Payroll & bank details" desc="Bank account information for salary disbursement. Accessible only to authorized HR administrators." />
+              <Field label="Bank Name">
+                <input
+                  placeholder="e.g. Meezan Bank, HBL, UBL"
+                  maxLength={120}
+                  value={form.bankName || ''}
+                  onChange={e => set('bankName', e.target.value)}
+                  style={inputStyle}
+                />
+              </Field>
+
+              <Field label="Account Holder Name">
+                <input
+                  placeholder="Full name as on bank account"
+                  maxLength={191}
+                  value={form.bankAccountTitle || ''}
+                  onChange={e => set('bankAccountTitle', e.target.value)}
+                  style={inputStyle}
+                />
+              </Field>
+
+              <Field label="Account Number / IBAN">
+                <input
+                  placeholder="e.g. PK36MEZN0002110101234567"
+                  maxLength={64}
+                  value={form.bankAccountNumber || ''}
+                  onChange={e => set('bankAccountNumber', e.target.value.toUpperCase().replace(/\s+/g, ''))}
+                  style={{ ...inputStyle, fontFamily: form.bankAccountNumber ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : undefined }}
+                />
+              </Field>
+
+              <Field label="Branch Name / Code">
+                <input
+                  placeholder="e.g. Gulberg III Branch (0211)"
+                  maxLength={128}
+                  value={form.bankBranch || ''}
+                  onChange={e => set('bankBranch', e.target.value)}
+                  style={inputStyle}
+                />
+              </Field>
+
+              <div
+                style={{
+                  gridColumn: '1 / -1',
+                  padding: '12px 14px',
+                  borderRadius: 10,
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  fontSize: 12,
+                  color: '#475569',
+                }}
+              >
+                <Icon name="lock" size={15} />
+                <span>Bank details are stored securely and restricted to authorized HR &amp; Payroll administrators.</span>
+              </div>
+            </>
+          )}
+
           {tab === 'portal' && (
             <>
               <TabHeading title="Portal login" desc="Employee portal access and login email." />
@@ -976,13 +1071,23 @@ const inputStyle: React.CSSProperties = {
 
 function TabHeading({ title, desc }: { title: string; desc: string }) {
   return (
-    <div className="form-step-banner" style={{ gridColumn: '1 / -1', marginBottom: 4 }}>
+    <div
+      className="form-step-banner"
+      style={{
+        gridColumn: '1 / -1',
+        marginBottom: 4,
+        background: '#f8fafc',
+        border: '1px solid #e2e8f0',
+        borderRadius: 10,
+        padding: '12px 14px',
+      }}
+    >
       <div className="form-step-icon">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+        <Icon name="edit" size={15} />
       </div>
       <div>
         <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{title}</div>
-        <div style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>{desc}</div>
+        <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>{desc}</div>
       </div>
     </div>
   );

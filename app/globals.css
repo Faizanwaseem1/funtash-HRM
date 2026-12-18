@@ -6834,7 +6834,24 @@ textarea:focus{
   .summary-strip>div:nth-child(-n+2){border-bottom:1px solid #e2e8f0}
   .table-toolbar{padding:12px}
   .inline-search{width:100%;min-width:0}
+  .ui-tabs{padding:8px 10px}
 }
+
+/* Consistent interactive controls across Admin & Employee Portals */
+.link-btn{
+  border:0;
+  background:transparent;
+  color:var(--brand);
+  font-size:12px;
+  font-weight:600;
+  cursor:pointer;
+  padding:2px 4px;
+  border-radius:6px;
+  transition:background .15s ease,color .15s ease;
+}
+.link-btn:hover{background:var(--brand-50)}
+.table-panel{border-radius:12px;overflow:hidden}
+.emp-main-wrap{max-width:1440px;margin:0 auto}
 
 @media (prefers-reduced-motion:reduce){
   .modal,.toast,.notifications-panel,.ui-menu-list,.metric-card,.company-card,.device-card,.policy-card,.announcement-card,.primary-btn,.nav-item,.emp-nav-item{

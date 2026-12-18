@@ -99,6 +99,10 @@ export const employees = mysqlTable('employees', {
   confirmationDate: varchar('confirmation_date', { length: 32 }),
   shiftStart: varchar('shift_start', { length: 16 }),
   shiftEnd: varchar('shift_end', { length: 16 }),
+  bankName: varchar('bank_name', { length: 120 }),
+  bankAccountTitle: varchar('bank_account_title', { length: 191 }),
+  bankAccountNumber: varchar('bank_account_number', { length: 64 }),
+  bankBranch: varchar('bank_branch', { length: 128 }),
 }, (t) => [
   uniqueIndex('idx_employees_code').on(t.employeeCode),
   uniqueIndex('idx_employees_biometric_code').on(t.biometricCode),

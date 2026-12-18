@@ -63,11 +63,11 @@ const TONES: Record<string, string> = {
   pending: 'warn', late: 'warn', draft: 'warn', paused: 'warn', trial: 'warn', past_due: 'warn', submitted: 'brand', coaching: 'brand', feedback: 'brand', shared: 'good', private_hr: 'muted',
   archived: 'muted', hidden: 'muted', closed: 'muted', refunded: 'muted', none: 'muted',
 };
-export function StatusBadge({ status, label, tone }: { status: string; label?: string; tone?: 'good' | 'bad' | 'warn' | 'muted' | 'brand' }) {
+export function StatusBadge({ status, label, tone, title }: { status: string; label?: string; tone?: 'good' | 'bad' | 'warn' | 'muted' | 'brand'; title?: string }) {
   const key = String(status || '').toLowerCase();
   const t = tone || TONES[key] || 'muted';
   const text = label ?? (key ? key.charAt(0).toUpperCase() + key.slice(1) : '—');
-  return <span className={`ui-badge ${t}`}>{text}</span>;
+  return <span className={`ui-badge ${t}`} title={title}>{text}</span>;
 }
 
 /* ---------------- Tabs ---------------- */

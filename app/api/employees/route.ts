@@ -110,6 +110,10 @@ export async function GET(request: Request) {
       confirmationDate: r.confirmation_date ?? '',
       shiftStart: r.shift_start ?? '',
       shiftEnd: r.shift_end ?? '',
+      bankName: r.bank_name ?? '',
+      bankAccountTitle: r.bank_account_title ?? '',
+      bankAccountNumber: r.bank_account_number ?? '',
+      bankBranch: r.bank_branch ?? '',
       highestDegree: r.highest_degree ?? '',
       educationVerified: r.education_verified === 1 ? 'Verified' : r.education_verified === 2 ? 'Rejected' : 'Pending',
       nadraVerified: !!r.nadra_verified,
@@ -475,6 +479,10 @@ export async function PUT(request: Request) {
         confirmation_date = ?,
         shift_start = ?,
         shift_end = ?,
+        bank_name = ?,
+        bank_account_title = ?,
+        bank_account_number = ?,
+        bank_branch = ?,
         status = ?
       WHERE id = ?
     `).bind(
@@ -513,6 +521,10 @@ export async function PUT(request: Request) {
       body.confirmationDate !== undefined ? (body.confirmationDate || null) : (existing.confirmation_date ?? null),
       body.shiftStart !== undefined ? (body.shiftStart || null) : (existing.shift_start ?? null),
       body.shiftEnd !== undefined ? (body.shiftEnd || null) : (existing.shift_end ?? null),
+      body.bankName !== undefined ? (String(body.bankName).trim().slice(0, 120) || null) : (existing.bank_name ?? null),
+      body.bankAccountTitle !== undefined ? (String(body.bankAccountTitle).trim().slice(0, 191) || null) : (existing.bank_account_title ?? null),
+      body.bankAccountNumber !== undefined ? (String(body.bankAccountNumber).trim().slice(0, 64) || null) : (existing.bank_account_number ?? null),
+      body.bankBranch !== undefined ? (String(body.bankBranch).trim().slice(0, 128) || null) : (existing.bank_branch ?? null),
       newStatus,
       id
     ).run();

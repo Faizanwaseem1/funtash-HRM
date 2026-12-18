@@ -1,13 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Employee } from '@/app/types/hrm';
 import { EmployeeAvatar } from '@/app/components/common/PhotoPicker';
 import { EmployeeDocuments } from './EmployeeDocuments';
 import { EmployeeAssets } from '@/app/components/inventory/EmployeeAssets';
 import { RATING_LABELS } from '@/app/lib/employees/inactivation';
-import { Icon, StatusBadge } from '@/app/components/common/ui-kit';
-import { downloadEmployeeCV, empIdOf, openDocument } from './employeeCvPdf';
+import { Icon, StatusBadge, Tabs } from '@/app/components/common/ui-kit';
+import { downloadEmployeeCV, empIdOf } from './employeeCvPdf';
+
+type ProfileTab = 'personal' | 'contact' | 'employment' | 'payroll' | 'documents' | 'assets' | 'activity';
 
 export function EmployeeProfileModal({
   employee,
@@ -44,6 +46,26 @@ export function EmployeeProfileModal({
 }) {
   const empCode = empIdOf(employee);
   const isActive = String(employee.status || 'active').toLowerCase() !== 'inactive';
+  const [tab, setTab] = useState<ProfileTab>('personal');
+
+  const navTabs = useMemo(() => {
+    const items: { key: ProfileTab; label: string }[] = [
+      { key: 'personal', label: 'Personal' },
+      { key: 'contact', label: 'Contact' },
+      { key: 'employment', label: 'Employment' },
+      { key: 'payroll', label: 'Payroll' },
+    ];
+    if (hasDocuments) items.push({ key: 'documents', label: 'Documents' });
+    if (hasInventory) items.push({ key: 'assets', label: 'Assets' });
+    items.push({ key: 'activity', label: hasPerformance ? 'History & Performance' : 'Status History' });
+    return items;
+  }, [hasDocuments, hasInventory, hasPerformance]);
+
+  const eAny = employee as unknown as Record<string, string | null | undefined>;
+  const fullName = eAny.full_name || employee.name || '—';
+  const companyName = eAny.company_name || employee.company || '—';
+  const designationName = eAny.designation_name || employee.designation || '—';
+
   return (
     <div
       className="modal-backdrop"
@@ -51,13 +73,14 @@ export function EmployeeProfileModal({
         if (e.currentTarget === e.target) onClose();
       }}
     >
-      <div className="modal" style={{ maxWidth: '840px' }}>
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <EmployeeAvatar photoUrl={employee.photoUrl} initials={employee.initials} tone={employee.tone} size={46} />
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h2 style={{ margin: 0, fontSize: '18px' }}>{(employee as any).full_name || employee.name || '—'}</h2>
+      <div className="modal" style={{ maxWidth: '880px', borderRadius: 14, overflow: 'hidden' }}>
+        <div className="modal-header" style={{ background: 'linear-gradient(to right, #ffffff, #f8fafc)', padding: '18px 24px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 }}>
+            <EmployeeAvatar photoUrl={employee.photoUrl} initials={employee.initials} tone={employee.tone} size={48} />
+            <div style={{ minWidth: 0 }}>
+              <p className="eyebrow" style={{ margin: 0 }}>EMPLOYEE PROFILE</p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: 2 }}>
+                <h2 style={{ margin: 0, fontSize: '18px', color: '#0f172a' }}>{fullName}</h2>
                 {onSetStatus ? (
                   <select
                     aria-label="Employee status"
@@ -72,14 +95,18 @@ export function EmployeeProfileModal({
                 ) : (
                   <StatusBadge status={String(employee.status)} />
                 )}
-                {empCode && <span className="soft-tag">{empCode}</span>}
+                {empCode && (
+                  <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#f1f5f9', color: '#475569' }}>
+                    {empCode}
+                  </span>
+                )}
               </div>
               <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '12px' }}>
-                {(employee as any).designation_name || employee.designation || "—"} · {employee.department} ({(employee as any).company_name || employee.company || "—"})
+                {designationName}{employee.department ? ` · ${employee.department}` : ''} ({companyName})
               </p>
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
             <button
               type="button"
               className="secondary-btn btn-sm"
@@ -87,8 +114,9 @@ export function EmployeeProfileModal({
                 downloadEmployeeCV(employee);
                 flash(`Profile exported for ${employee.name}${empCode ? ` (${empCode})` : ''}`);
               }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
-              <Icon name="download" />Download profile
+              <Icon name="download" size={14} />Download profile
             </button>
             <button type="button" className="modal-close-btn" aria-label="Close" onClick={onClose}>
               ×
@@ -96,205 +124,131 @@ export function EmployeeProfileModal({
           </div>
         </div>
 
-        <div className="modal-body">
-          <div className="profile-dossier-grid">
-            <div className="profile-dossier-card">
-              <h4>1. Personal Information</h4>
-              <div className="dossier-fields-grid">
-                <div className="dossier-field">
-                  <span className="dossier-label">Father / Guardian</span>
-                  <span className="dossier-val">{employee.fatherName}</span>
+        <Tabs tabs={navTabs} value={tab} onChange={setTab} />
+
+        <div className="modal-body" style={{ minHeight: 360, padding: '20px 24px', background: '#ffffff' }}>
+          {tab === 'personal' && (
+            <div className="profile-dossier-card" style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: '18px 20px', background: '#fcfdff' }}>
+              <SectionBanner icon="user" title="Personal Information" desc="Identity, demographics, and residential addresses." />
+              <div className="dossier-fields-grid" style={{ marginTop: 14 }}>
+                <DossierField label="Father / Guardian" value={employee.fatherName} />
+                <DossierField label="CNIC / NADRA ID" value={employee.cnic} mono />
+                <DossierField label="Date of Birth" value={employee.dob} />
+                <DossierField label="Marital Status" value={employee.maritalStatus} />
+                <DossierField label="Gender" value={eAny.gender} />
+                <DossierField label="Nationality" value={eAny.nationality} />
+                <DossierField label="Blood Group" value={eAny.bloodGroup || eAny.blood_group} />
+                <DossierField label="Current Address" value={employee.address} full />
+                <DossierField label="Permanent Address" value={eAny.permanentAddress || eAny.permanent_address} full />
+              </div>
+            </div>
+          )}
+
+          {tab === 'contact' && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+              <div className="profile-dossier-card" style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: '18px 20px', background: '#fcfdff' }}>
+                <SectionBanner icon="mail" title="Contact & Communication" desc="Primary work email, phone, and messaging channels." />
+                <div className="dossier-fields-grid" style={{ marginTop: 14 }}>
+                  <DossierField label="Email Address" value={employee.workingEmail} full accent />
+                  <DossierField label="Mobile Number" value={employee.phone} />
+                  <div className="dossier-field">
+                    <span className="dossier-label">WhatsApp Number</span>
+                    <span className="dossier-val" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      {employee.whatsapp || '—'}
+                      {employee.whatsappVerified === 'Verified' && <StatusBadge status="verified" />}
+                    </span>
+                  </div>
+                  <DossierField label="Microsoft Teams ID" value={employee.teamsId} full />
                 </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">CNIC / NADRA ID</span>
-                  <span className="dossier-val">{employee.cnic}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Date of Birth</span>
-                  <span className="dossier-val">{employee.dob}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Marital Status</span>
-                  <span className="dossier-val">{employee.maritalStatus}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Gender</span>
-                  <span className="dossier-val">{(employee as any).gender || '—'}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Nationality</span>
-                  <span className="dossier-val">{(employee as any).nationality || '—'}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Blood Group</span>
-                  <span className="dossier-val">{(employee as any).bloodGroup || (employee as any).blood_group || '—'}</span>
-                </div>
-                <div className="dossier-field full-width">
-                  <span className="dossier-label">Current Address</span>
-                  <span className="dossier-val">{employee.address}</span>
-                </div>
-                <div className="dossier-field full-width">
-                  <span className="dossier-label">Permanent Address</span>
-                  <span className="dossier-val">{(employee as any).permanentAddress || (employee as any).permanent_address || '—'}</span>
+              </div>
+
+              <div className="profile-dossier-card" style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: '18px 20px', background: '#fcfdff' }}>
+                <SectionBanner icon="phone" title="Emergency Contact" desc="Person to notify in case of an urgent situation." />
+                <div className="dossier-fields-grid" style={{ marginTop: 14 }}>
+                  <DossierField label="Contact Person" value={eAny.emergency_name || employee.emergencyContact?.name} />
+                  <DossierField label="Relationship" value={eAny.emergency_relation || employee.emergencyContact?.relation} />
+                  <DossierField label="Emergency Phone" value={eAny.emergency_phone || employee.emergencyContact?.phone} />
+                  <DossierField
+                    label="Emergency WhatsApp"
+                    value={eAny.emergency_whatsapp || employee.emergencyContact?.whatsapp || eAny.emergency_phone || employee.emergencyContact?.phone}
+                  />
                 </div>
               </div>
             </div>
+          )}
 
-            <div className="profile-dossier-card">
-              <h4>2. Contact & Communication</h4>
-              <div className="dossier-fields-grid">
-                <div className="dossier-field full-width">
-                  <span className="dossier-label">Email Address</span>
-                  <span className="dossier-val email-val">{employee.workingEmail}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Mobile Number</span>
-                  <span className="dossier-val">{employee.phone}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">WhatsApp Number</span>
-                  <span className="dossier-val">
-                    {employee.whatsapp}{' '}
-                    {employee.whatsappVerified === 'Verified' && <StatusBadge status="verified" />}
-                  </span>
-                </div>
-                <div className="dossier-field full-width">
-                  <span className="dossier-label">Microsoft Teams ID</span>
-                  <span className="dossier-val">{employee.teamsId}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="profile-dossier-card">
-              <h4>3. Employment & Education</h4>
-              <div className="dossier-fields-grid">
-                <div className="dossier-field">
-                  <span className="dossier-label">Employee ID</span>
-                  <span className="dossier-val">{empCode || <span style={{ color: '#94a3b8' }}>Not set</span>}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Company / Organization</span>
-                  <span className="dossier-val">{(employee as any).company_name || employee.company || "—"}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Department</span>
-                  <span className="dossier-val">{employee.department}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Branch</span>
-                  <span className="dossier-val">{(employee as any).branch || '—'}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Designation</span>
-                  <span className="dossier-val">{(employee as any).designation_name || employee.designation || "—"}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Category</span>
-                  <span className="dossier-val">{employee.category}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Joining Date</span>
-                  <span className="dossier-val">{employee.joined}</span>
-                </div>
+          {tab === 'employment' && (
+            <div className="profile-dossier-card" style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: '18px 20px', background: '#fcfdff' }}>
+              <SectionBanner icon="building" title="Employment & Education" desc="Organization assignment, shift schedule, and qualification." />
+              <div className="dossier-fields-grid" style={{ marginTop: 14 }}>
+                <DossierField label="Employee ID" value={empCode || 'Not set'} muted={!empCode} />
+                <DossierField label="Company / Organization" value={companyName} />
+                <DossierField label="Department" value={employee.department} />
+                <DossierField label="Branch" value={eAny.branch} />
+                <DossierField label="Designation" value={designationName} />
+                <DossierField label="Category" value={employee.category} />
+                <DossierField label="Joining Date" value={employee.joined} />
                 {employee.category === 'Probation' && (
                   <>
-                    <div className="dossier-field">
-                      <span className="dossier-label">Probation End Date</span>
-                      <span className="dossier-val">{(employee as any).probationEndDate || (employee as any).probation_end_date || '—'}</span>
-                    </div>
-                    <div className="dossier-field">
-                      <span className="dossier-label">Confirmation Date</span>
-                      <span className="dossier-val">{(employee as any).confirmationDate || (employee as any).confirmation_date || '—'}</span>
-                    </div>
+                    <DossierField label="Probation End Date" value={eAny.probationEndDate || eAny.probation_end_date} />
+                    <DossierField label="Confirmation Date" value={eAny.confirmationDate || eAny.confirmation_date} />
                   </>
                 )}
-                <div className="dossier-field">
-                  <span className="dossier-label">Assigned Shift</span>
-                  <span className="dossier-val">
-                    {((employee as any).shiftStart || (employee as any).shift_start) && ((employee as any).shiftEnd || (employee as any).shift_end)
-                      ? `${(employee as any).shiftStart || (employee as any).shift_start} – ${(employee as any).shiftEnd || (employee as any).shift_end}`
-                      : 'Company Default'}
-                  </span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Highest Degree</span>
-                  <span className="dossier-val">{employee.highestDegree}</span>
-                </div>
+                <DossierField
+                  label="Assigned Shift"
+                  value={(eAny.shiftStart || eAny.shift_start) && (eAny.shiftEnd || eAny.shift_end)
+                    ? `${eAny.shiftStart || eAny.shift_start} – ${eAny.shiftEnd || eAny.shift_end}`
+                    : 'Company Default'}
+                />
+                <DossierField label="Highest Degree" value={employee.highestDegree} />
               </div>
-            </div>
-
-            <div className="profile-dossier-card">
-              <h4>4. Emergency Contact</h4>
-              <div className="dossier-fields-grid">
-                <div className="dossier-field">
-                  <span className="dossier-label">Contact Person</span>
-                  <span className="dossier-val">{(employee as any).emergency_name || employee.emergencyContact?.name || "—"}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Relationship</span>
-                  <span className="dossier-val">{(employee as any).emergency_relation || employee.emergencyContact?.relation || "—"}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Emergency Phone</span>
-                  <span className="dossier-val">{(employee as any).emergency_phone || employee.emergencyContact?.phone || "—"}</span>
-                </div>
-                <div className="dossier-field">
-                  <span className="dossier-label">Emergency WhatsApp</span>
-                  <span className="dossier-val">
-                    {(employee as any).emergency_whatsapp || employee.emergencyContact?.whatsapp || (employee as any).emergency_phone || employee.emergencyContact?.phone || "—"}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {hasDocuments && (
-          <div style={{ marginTop: '16px' }}>
-            <h4
-              style={{
-                margin: '0 0 10px',
-                fontSize: '13px',
-                color: '#0f172a',
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                letterSpacing: '.05em',
-              }}
-            >
-              5. Documents
-            </h4>
-
-            <EmployeeDocuments employeeId={Number((employee as any).id)} />
-          </div>
-          )}
-
-          {hasInventory && (
-            <div style={{ marginTop: '16px' }}>
-              <h4
-                style={{
-                  margin: '0 0 10px',
-                  fontSize: '13px',
-                  color: '#0f172a',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '.05em',
-                }}
-              >
-                6. Assets
-              </h4>
-              <EmployeeAssets
-                employeeId={Number((employee as any).id)}
-                editable
-                refreshKey={assetsRefreshKey}
-                flash={flash}
-                onChanged={() => {
-                  window.dispatchEvent(new Event('hrm:inventory-changed'));
-                }}
-              />
             </div>
           )}
 
-          <StatusHistory employeeId={Number((employee as any).id)} />
-          {hasPerformance && <PerformanceSummary employeeId={Number((employee as any).id)} />}
+          {tab === 'payroll' && (
+            <div className="profile-dossier-card" style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: '18px 20px', background: '#fcfdff' }}>
+              <SectionBanner icon="card" title="Payroll & Bank Details" desc="Bank account information used for salary disbursement." />
+              <div className="dossier-fields-grid" style={{ marginTop: 14 }}>
+                <DossierField label="Bank Name" value={eAny.bankName || eAny.bank_name} />
+                <DossierField label="Account Holder Name" value={eAny.bankAccountTitle || eAny.bank_account_title} />
+                <DossierField label="Account Number / IBAN" value={eAny.bankAccountNumber || eAny.bank_account_number} mono />
+                <DossierField label="Branch Name / Code" value={eAny.bankBranch || eAny.bank_branch} />
+              </div>
+            </div>
+          )}
+
+          {hasDocuments && tab === 'documents' && (
+            <div className="profile-dossier-card" style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: '18px 20px', background: '#fcfdff' }}>
+              <SectionBanner icon="file" title="Documents" desc="Uploaded and verified employee files." />
+              <div style={{ marginTop: 12 }}>
+                <EmployeeDocuments employeeId={Number(eAny.id)} />
+              </div>
+            </div>
+          )}
+
+          {hasInventory && tab === 'assets' && (
+            <div className="profile-dossier-card" style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: '18px 20px', background: '#fcfdff' }}>
+              <SectionBanner icon="device" title="Assigned Assets" desc="Company equipment currently allocated to this employee." />
+              <div style={{ marginTop: 12 }}>
+                <EmployeeAssets
+                  employeeId={Number(eAny.id)}
+                  editable
+                  refreshKey={assetsRefreshKey}
+                  flash={flash}
+                  onChanged={() => {
+                    window.dispatchEvent(new Event('hrm:inventory-changed'));
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {tab === 'activity' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <StatusHistory employeeId={Number(eAny.id)} />
+              {hasPerformance && <PerformanceSummary employeeId={Number(eAny.id)} />}
+            </div>
+          )}
         </div>
 
         <div className="modal-footer" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
@@ -450,6 +404,64 @@ function PerformanceSummary({ employeeId }: { employeeId: number }) {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+function SectionBanner({ icon, title, desc }: { icon: string; title: string; desc: string }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 12, borderBottom: '1px solid #e2e8f0' }}>
+      <span
+        style={{
+          width: 32,
+          height: 32,
+          borderRadius: 8,
+          background: '#eef2ff',
+          color: '#382665',
+          display: 'grid',
+          placeItems: 'center',
+          flexShrink: 0,
+        }}
+      >
+        <Icon name={icon} size={15} />
+      </span>
+      <div>
+        <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>{title}</div>
+        <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 1 }}>{desc}</div>
+      </div>
+    </div>
+  );
+}
+
+function DossierField({
+  label,
+  value,
+  full = false,
+  mono = false,
+  accent = false,
+  muted = false,
+}: {
+  label: string;
+  value?: string | null;
+  full?: boolean;
+  mono?: boolean;
+  accent?: boolean;
+  muted?: boolean;
+}) {
+  const display = value && String(value).trim() ? String(value) : '—';
+  return (
+    <div className={`dossier-field${full ? ' full-width' : ''}`}>
+      <span className="dossier-label">{label}</span>
+      <span
+        className={`dossier-val${accent ? ' email-val' : ''}`}
+        style={{
+          fontFamily: mono && display !== '—' ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : undefined,
+          color: muted || display === '—' ? '#94a3b8' : undefined,
+          wordBreak: 'break-word',
+        }}
+      >
+        {display}
+      </span>
     </div>
   );
 }
