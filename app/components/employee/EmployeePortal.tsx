@@ -238,6 +238,7 @@ export function EmployeePortal({
   };
 
   // Overview: this month + this week (Mon–Sun) of real attendance, always for "today", independent of the calendar tab.
+  const [selfPunchRev, setSelfPunchRev] = useState(0);
   const [ovRows, setOvRows] = useState<typeof realAttendanceRows>([]);
   useEffect(() => {
     const todayUtc = new Date(nowPk + 'T00:00:00Z');
@@ -253,7 +254,100 @@ export function EmployeePortal({
     load();
     const t = window.setInterval(load, 60000);
     return () => { alive = false; window.clearInterval(t); };
-  }, [nowPk]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nowPk, selfPunchRev]);
+
+  // Starter plan: manual self check-in / check-out state & server-synced PKT clock
+  const [selfPunch, setSelfPunch] = useState<{
+    today: string;
+    shiftLabel: string;
+    status: 'not_checked_in' | 'checked_in' | 'checked_out';
+    checkInLabel: string;
+    checkOutLabel: string;
+    remarks: string;
+  } | null>(null);
+  const [selfRemarks, setSelfRemarks] = useState('');
+  const [selfBusy, setSelfBusy] = useState<'' | 'check_in' | 'check_out'>('');
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
+  const [clockNow, setClockNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!isStarter) return;
+    let alive = true;
+    fetch('/api/attendance/self-punch', { cache: 'no-store' })
+      .then(r => (r.ok ? (r.json() as Promise<{
+        serverNowMs?: number;
+        today?: string;
+        shiftLabel?: string;
+        status?: 'not_checked_in' | 'checked_in' | 'checked_out';
+        checkInLabel?: string;
+        checkOutLabel?: string;
+        remarks?: string;
+      }>) : null))
+      .then(d => {
+        if (!alive || !d) return;
+        if (typeof d.serverNowMs === 'number') {
+          setServerOffsetMs(d.serverNowMs - Date.now());
+        }
+        setSelfPunch({
+          today: d.today || nowPk,
+          shiftLabel: d.shiftLabel || '09:00 AM – 06:00 PM',
+          status: d.status || 'not_checked_in',
+          checkInLabel: d.checkInLabel || '',
+          checkOutLabel: d.checkOutLabel || '',
+          remarks: d.remarks || '',
+        });
+      })
+      .catch(() => {});
+    const tick = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => {
+      alive = false;
+      window.clearInterval(tick);
+    };
+  }, [isStarter, nowPk, selfPunchRev]);
+
+  const handleSelfPunch = async (action: 'check_in' | 'check_out') => {
+    if (!isStarter || selfBusy) return;
+    setSelfBusy(action);
+    try {
+      const res = await apiFetch('/api/attendance/self-punch', {
+        method: 'POST',
+        body: JSON.stringify({ action, remarks: selfRemarks.trim() }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        message?: string;
+        serverNowMs?: number;
+        today?: string;
+        status?: 'not_checked_in' | 'checked_in' | 'checked_out';
+        checkInLabel?: string;
+        checkOutLabel?: string;
+        remarks?: string;
+      };
+      if (!res.ok) {
+        flash(data.error || 'Could not record attendance.');
+        return;
+      }
+      if (typeof data.serverNowMs === 'number') {
+        setServerOffsetMs(data.serverNowMs - Date.now());
+      }
+      setSelfPunch(prev => ({
+        today: data.today || prev?.today || nowPk,
+        shiftLabel: prev?.shiftLabel || '09:00 AM – 06:00 PM',
+        status: data.status || (action === 'check_in' ? 'checked_in' : 'checked_out'),
+        checkInLabel: data.checkInLabel ?? prev?.checkInLabel ?? '',
+        checkOutLabel: data.checkOutLabel ?? prev?.checkOutLabel ?? '',
+        remarks: data.remarks ?? prev?.remarks ?? '',
+      }));
+      setSelfRemarks('');
+      setSelfPunchRev(r => r + 1);
+      flash(data.message || (action === 'check_in' ? 'Checked in.' : 'Checked out.'));
+    } catch {
+      flash('Could not reach the server.');
+    } finally {
+      setSelfBusy('');
+    }
+  };
 
   // Leave Form State
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -590,7 +684,7 @@ export function EmployeePortal({
       active = false;
       clearTimeout(timer);
     };
-  }, [calMonth, calYear]);
+  }, [calMonth, calYear, selfPunchRev]);
 
   // ⭐ Compute calendar from real attendance rows only
   const calendarData: (CalendarDay | null)[] = useMemo(() => {
@@ -1276,6 +1370,157 @@ export function EmployeePortal({
           {/* TAB 1: OVERVIEW WITH UNIQUE VISUAL ANALYTICS */}
           {active === 'Overview' && (
             <>
+              {isStarter && (() => {
+                const syncedMs = clockNow + serverOffsetMs;
+                const pktTime = new Intl.DateTimeFormat('en-US', {
+                  timeZone: 'Asia/Karachi',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                  hour12: true,
+                }).format(new Date(syncedMs)).toLowerCase();
+                const pktLongDate = new Intl.DateTimeFormat('en-GB', {
+                  timeZone: 'Asia/Karachi',
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
+                }).format(new Date(syncedMs));
+                const todayIsoPkt = selfPunch?.today || nowPk;
+                const punchStatus = selfPunch?.status || 'not_checked_in';
+                const canCheckIn = punchStatus === 'not_checked_in' && !selfBusy;
+                const canCheckOut = punchStatus === 'checked_in' && !selfBusy;
+                const statusBadge =
+                  punchStatus === 'checked_out'
+                    ? { label: `Checked out · ${selfPunch?.checkOutLabel || ''}`, bg: '#eff6ff', fg: '#1d4ed8', bd: '#bfdbfe' }
+                    : punchStatus === 'checked_in'
+                      ? { label: `Checked in · ${selfPunch?.checkInLabel || ''}`, bg: '#ecfdf5', fg: '#15803d', bd: '#bbf7d0' }
+                      : { label: 'Not checked in', bg: '#f1f5f9', fg: '#334155', bd: '#e2e8f0' };
+
+                return (
+                  <section
+                    className="panel"
+                    style={{
+                      padding: '22px 24px',
+                      marginBottom: '22px',
+                      borderRadius: '16px',
+                      border: '1px solid #e2e8f0',
+                      background: '#ffffff',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+                      <div>
+                        <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '.06em', color: '#64748b', textTransform: 'uppercase', display: 'block', marginBottom: '4px' }}>
+                          TODAY&apos;S ATTENDANCE
+                        </span>
+                        <div style={{ fontSize: '28px', fontWeight: 700, color: '#0f172a', letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums', lineHeight: 1.15 }}>
+                          {pktTime}
+                        </div>
+                        <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '4px' }}>
+                          {pktLongDate} · {todayIsoPkt} · server time (PKT)
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px' }}>
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            padding: '5px 12px',
+                            borderRadius: '999px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            background: statusBadge.bg,
+                            color: statusBadge.fg,
+                            border: `1px solid ${statusBadge.bd}`,
+                          }}
+                        >
+                          {statusBadge.label}
+                        </span>
+                        <span style={{ fontSize: '12px', color: '#475569' }}>
+                          Shift: <strong style={{ color: '#0f172a' }}>{selfPunch?.shiftLabel || '09:00 AM – 06:00 PM'}</strong>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div style={{ marginBottom: '14px' }}>
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>
+                        Remarks (optional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={selfRemarks}
+                        onChange={e => setSelfRemarks(e.target.value)}
+                        disabled={punchStatus === 'checked_out' || Boolean(selfBusy)}
+                        placeholder={
+                          punchStatus === 'checked_out'
+                            ? (selfPunch?.remarks || 'Today’s manual attendance is complete.')
+                            : 'e.g. Working from the field station today'
+                        }
+                        style={{
+                          width: '100%',
+                          borderRadius: '10px',
+                          border: '1px solid #cbd5e1',
+                          padding: '10px 12px',
+                          fontSize: '13px',
+                          color: '#0f172a',
+                          resize: 'vertical',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+                      <button
+                        type="button"
+                        disabled={!canCheckIn}
+                        onClick={() => handleSelfPunch('check_in')}
+                        style={{
+                          height: '44px',
+                          borderRadius: '10px',
+                          border: 0,
+                          fontSize: '14px',
+                          fontWeight: 700,
+                          cursor: canCheckIn ? 'pointer' : 'not-allowed',
+                          background: canCheckIn ? '#16a34a' : '#86efac',
+                          color: '#ffffff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '8px',
+                          opacity: canCheckIn ? 1 : 0.72,
+                          transition: 'background-color .15s ease, opacity .15s ease',
+                        }}
+                      >
+                        {selfBusy === 'check_in' ? 'Checking In…' : punchStatus !== 'not_checked_in' ? `✓ Checked In (${selfPunch?.checkInLabel})` : '✓ Check In'}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={!canCheckOut}
+                        onClick={() => handleSelfPunch('check_out')}
+                        style={{
+                          height: '44px',
+                          borderRadius: '10px',
+                          border: 0,
+                          fontSize: '14px',
+                          fontWeight: 700,
+                          cursor: canCheckOut ? 'pointer' : 'not-allowed',
+                          background: canCheckOut ? '#dc2626' : '#e5989b',
+                          color: '#ffffff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '8px',
+                          opacity: canCheckOut ? 1 : 0.8,
+                          transition: 'background-color .15s ease, opacity .15s ease',
+                        }}
+                      >
+                        {selfBusy === 'check_out' ? 'Checking Out…' : punchStatus === 'checked_out' ? `Checked Out (${selfPunch?.checkOutLabel})` : 'Check Out'}
+                      </button>
+                    </div>
+                  </section>
+                );
+              })()}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
                 <div>
                   <h1 style={{ fontSize: '21px', fontWeight: 600, color: '#0f172a', margin: 0 }}>
@@ -1352,7 +1597,7 @@ export function EmployeePortal({
                     {ov.overtime}
                   </strong>
                   <span style={{ fontSize: '11.5px', color: '#d97706', fontWeight: 500 }}>
-                    From fingerprint punches
+                    {isStarter ? 'From manual attendance' : 'From fingerprint punches'}
                   </span>
                 </div>
               </div>

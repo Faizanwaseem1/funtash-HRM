@@ -921,7 +921,14 @@ export default function Home() {
               hasDocuments={isSuper || session?.subscription?.planCode !== 'starter'}
             />
           )}
-          {active === 'Attendance' && <Attendance flash={flash} selectedCompany={selectedCompany} deviceId={deviceId} />}
+          {active === 'Attendance' && (
+            <Attendance
+              flash={flash}
+              selectedCompany={selectedCompany}
+              deviceId={deviceId}
+              hasBiometric={isSuper || pageAllowed('Biometric Devices')}
+            />
+          )}
           {active === 'Biometric Devices' && <BiometricDevices flash={flash} deviceId={deviceId} />}
           {active === 'Payroll' && (
             <Payroll
