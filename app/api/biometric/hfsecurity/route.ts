@@ -46,8 +46,9 @@ function pickStr(obj: RawObj, keys: string[]): string {
 
 function pickTime(obj: RawObj): number | null {
   const v =
-    obj.time ?? obj.punchTime ?? obj.punch_time ?? obj.recordTime ?? obj.record_time ??
-    obj.createTime ?? obj.create_time ?? obj.at ?? obj.punchedAt ?? obj.punched_at ?? obj.timestamp;
+    obj.time ?? obj.punchTime ?? obj.punch_time ?? obj.recordTimeStr ?? obj.record_time_str ??
+    obj.recordTime ?? obj.record_time ?? obj.createTime ?? obj.create_time ?? obj.at ??
+    obj.punchedAt ?? obj.punched_at ?? obj.timestamp;
   if (v == null || v === '') return null;
   if (typeof v === 'number') return v < 1e12 ? v * 1000 : v;
   const s = String(v).trim();
@@ -90,18 +91,24 @@ async function resolveDevice(url: URL, body: RawObj): Promise<(DeviceRow & { nam
   return null;
 }
 
+const ID_KEYS = [
+  'personId', 'person_id', 'personSn', 'person_sn', 'personCode', 'person_code',
+  'userId', 'user_id', 'userSn', 'user_sn', 'employeeNo', 'employee_no',
+  'biometricCode', 'biometric_code', 'customId', 'custom_id', 'code', 'pin',
+];
+
 function extractRecords(body: RawObj): RawObj[] {
   for (const key of ['records', 'datas', 'data', 'punches', 'logs', 'attendances']) {
     const val = body[key];
     if (Array.isArray(val)) return val.filter((x): x is RawObj => Boolean(x && typeof x === 'object'));
     if (val && typeof val === 'object' && !Array.isArray(val)) {
       const inner = val as RawObj;
-      if (pickStr(inner, ['personId', 'person_id', 'userId', 'user_id', 'employeeNo', 'id', 'code', 'pin'])) {
+      if (pickStr(inner, [...ID_KEYS, 'id'])) {
         return [inner];
       }
     }
   }
-  if (pickStr(body, ['personId', 'person_id', 'userId', 'user_id', 'employeeNo', 'biometricCode', 'code', 'pin'])) {
+  if (pickStr(body, [...ID_KEYS, 'recordId', 'id'])) {
     return [body];
   }
   return [];
@@ -113,6 +120,7 @@ function extractRecords(body: RawObj): RawObj[] {
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
+  console.log('[hfsecurity GET]', url.pathname + url.search);
   const device = await resolveDevice(url, {});
   if (device && Number(device.is_enabled)) {
     const now = Date.now();
@@ -134,6 +142,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const url = new URL(request.url);
   const body = await parsePayload(request);
+  const rest = { ...body };
+  delete rest.checkImgBase64;
+  console.log('[hfsecurity POST]', url.pathname + url.search, JSON.stringify(rest).slice(0, 800));
   const device = await resolveDevice(url, body);
 
   if (!device) {
@@ -150,7 +161,7 @@ export async function POST(request: Request) {
 
   const punches: IncomingPunch[] = [];
   for (const r of rawRecords) {
-    let uid = pickStr(r, ['personId', 'person_id', 'userId', 'user_id', 'employeeNo', 'biometricCode', 'code', 'pin', 'id']);
+    let uid = pickStr(r, ID_KEYS);
     if (!uid) continue;
     if (prefix && uid.startsWith(prefix)) uid = uid.slice(prefix.length);
     const at = pickTime(r) ?? now;
