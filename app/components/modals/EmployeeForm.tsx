@@ -121,7 +121,7 @@ export function EmployeeForm({
           setCompanyList(data.companies.map(c => ({ id: Number(c.id), name: c.name })));
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const selectedCompanyId = useMemo(
@@ -180,7 +180,7 @@ export function EmployeeForm({
       <>
         <div className="form-step-banner">
           <div className="form-step-icon">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
           </div>
           <div>
             <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Personal details</div>
@@ -225,7 +225,7 @@ export function EmployeeForm({
           </label>
 
           <label className="field">
-          <span>Father / Guardian Name *</span>
+            <span>Father / Guardian Name *</span>
             <input
               placeholder="Father or guardian name"
               value={formData.fatherName || ''}
@@ -349,7 +349,7 @@ export function EmployeeForm({
       <>
         <div className="form-step-banner">
           <div className="form-step-icon">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" /></svg>
           </div>
           <div>
             <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Contact &amp; Emergency</div>
@@ -499,16 +499,16 @@ export function EmployeeForm({
 
     const rolesForDept = formData.department
       ? mergedDesignations
-          .filter(d => d.department === formData.department)
-          .map(designationLabel)
-          .filter(Boolean)
+        .filter(d => d.department === formData.department)
+        .map(designationLabel)
+        .filter(Boolean)
       : mergedDesignations.map(designationLabel).filter(Boolean);
 
     return (
       <>
         <div className="form-step-banner">
           <div className="form-step-icon">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="14" x="2" y="7" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="14" x="2" y="7" rx="2" ry="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></svg>
           </div>
           <div>
             <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Job &amp; Assignment</div>
@@ -591,10 +591,10 @@ export function EmployeeForm({
                   category: nextCat,
                   ...(nextCat !== 'Probation'
                     ? {
-                        probationEndDate: '',
-                        confirmationDate: '',
-                        status: formData.status === 'probation' ? 'active' : formData.status,
-                      }
+                      probationEndDate: '',
+                      confirmationDate: '',
+                      status: formData.status === 'probation' ? 'active' : formData.status,
+                    }
                     : {}),
                 });
               }}
@@ -695,7 +695,7 @@ export function EmployeeForm({
       <>
         <div className="form-step-banner">
           <div className="form-step-icon">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z" /><path d="M6 12v5c3 3 9 3 12 0v-5" /></svg>
           </div>
           <div>
             <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Education</div>
@@ -731,88 +731,7 @@ export function EmployeeForm({
     );
   }
 
-  if (step === 5) {
-    return (
-      <>
-        <div className="doc-upload-banner">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ width: 34, height: 34, borderRadius: 9, background: '#e0f2fe', color: '#0369a1', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="5" width="20" height="14" rx="2" /><line x1="2" y1="10" x2="22" y2="10" /></svg>
-            </div>
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Payroll &amp; bank details</div>
-              <div style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
-                Optional bank account information for salary disbursement. Accessible only to authorized HR administrators.
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="form-grid">
-          <label className="field">
-            <span>Bank Name</span>
-            <input
-              placeholder="e.g. Meezan Bank, HBL, UBL"
-              maxLength={120}
-              value={formData.bankName || ''}
-              onChange={e => setFormData({ ...formData, bankName: e.target.value })}
-            />
-          </label>
-
-          <label className="field">
-            <span>Account Holder Name</span>
-            <input
-              placeholder="Full name as on bank account"
-              maxLength={191}
-              value={formData.bankAccountTitle || ''}
-              onChange={e => setFormData({ ...formData, bankAccountTitle: e.target.value })}
-            />
-          </label>
-
-          <label className="field">
-            <span>Account Number / IBAN</span>
-            <input
-              placeholder="e.g. PK36MEZN0002110101234567"
-              maxLength={64}
-              value={formData.bankAccountNumber || ''}
-              onChange={e => setFormData({ ...formData, bankAccountNumber: e.target.value.toUpperCase().replace(/\s+/g, '') })}
-              style={{ fontFamily: formData.bankAccountNumber ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : undefined }}
-            />
-          </label>
-
-          <label className="field">
-            <span>Branch Name / Code</span>
-            <input
-              placeholder="e.g. Gulberg III Branch (0211)"
-              maxLength={128}
-              value={formData.bankBranch || ''}
-              onChange={e => setFormData({ ...formData, bankBranch: e.target.value })}
-            />
-          </label>
-
-          <div
-            style={{
-              gridColumn: '1 / -1',
-              padding: '12px 14px',
-              borderRadius: 10,
-              background: '#f8fafc',
-              border: '1px solid #e2e8f0',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              fontSize: 12,
-              color: '#475569',
-            }}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0" /></svg>
-            <span>Bank details are stored securely and restricted to authorized HR &amp; Payroll administrators.</span>
-          </div>
-        </div>
-      </>
-    );
-  }
-
-  // Step 6: documents. Files are uploaded right after the employee is created (none are required).
+  // Step 5: documents. Files are uploaded right after the employee is created (none are required).
   const docFiles: Record<string, File[]> = formData.docFiles || {};
   const setDocFiles = (kind: string, files: File[]) =>
     setFormData({ ...formData, docFiles: { ...docFiles, [kind]: files } });
@@ -823,7 +742,7 @@ export function EmployeeForm({
       <div className="doc-upload-banner">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div style={{ width: 34, height: 34, borderRadius: 9, background: '#dbeafe', color: '#2563eb', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="18" x2="12" y2="12" /><polyline points="9 15 12 12 15 15" /></svg>
           </div>
           <div>
             <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Employee Documents</div>
@@ -875,7 +794,7 @@ export function EmployeeForm({
               )}
 
               <label className="doc-upload-btn">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
                 <span>{k.multi ? 'Add files' : files.length ? 'Replace file' : 'Choose file'}</span>
                 <input
                   type="file"
