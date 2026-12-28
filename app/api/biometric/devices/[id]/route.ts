@@ -43,6 +43,7 @@ export async function PATCH(request: Request, { params }: Context) {
     commKey: body.commKey === undefined || body.commKey === '' ? Number(row.comm_key ?? 0) : body.commKey,
     model: body.model ?? current.model,
     brand: body.brand ?? current.brand,
+    adapterType: body.adapterType ?? current.adapterType,
     codePrefix: body.separateStaff === false
       ? ''
       : body.separateStaff === true && !String(body.codePrefix ?? '').trim()
@@ -73,13 +74,16 @@ export async function PATCH(request: Request, { params }: Context) {
     }
   }
 
+  const adapterType = merged.adapterType === 'hfsecurity' ? 'hfsecurity' : 'zkteco';
+  const isPush = adapterType === 'hfsecurity';
   const connectionChanged = host !== current.host || port !== current.port || Number(merged.commKey) !== Number(row.comm_key ?? 0);
   const now = Date.now();
-  const requestTest = enabled && (connectionChanged || enabling);
+  const requestTest = !isPush && enabled && (connectionChanged || enabling);
 
   await runtime.DB.prepare(
     `UPDATE biometric_devices SET
        name = ?, company_id = ?, location = ?, ip_address = ?, port = ?, comm_key = ?, model = ?, brand = ?,
+       adapter_type = ?, protocol = ?,
        code_prefix = ?, import_from = ?, sync_interval_seconds = ?, is_enabled = ?,
        status = ?, test_requested_at = CASE WHEN ? THEN ? ELSE test_requested_at END, updated_at = ?
      WHERE id = ?`,
@@ -90,8 +94,10 @@ export async function PATCH(request: Request, { params }: Context) {
     host,
     port,
     Number(merged.commKey ?? 0),
-    String(merged.model || 'ZKTeco').trim(),
-    String(merged.brand || 'ZKTeco').trim(),
+    String(merged.model || (isPush ? 'HF-FP07' : 'ZKTeco')).trim(),
+    String(merged.brand || (isPush ? 'HFSecurity' : 'ZKTeco')).trim(),
+    adapterType,
+    isPush ? 'HTTP' : 'TCP',
     String(merged.codePrefix ?? '').trim(),
     toMs(merged.importFrom),
     Math.max(30, Number(merged.syncIntervalSeconds) || 60),

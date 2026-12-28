@@ -72,6 +72,8 @@ export async function POST(request: Request) {
     );
   }
 
+  const adapterType = body.adapterType === 'hfsecurity' ? 'hfsecurity' : 'zkteco';
+  const isPush = adapterType === 'hfsecurity';
   const now = Date.now();
   const importFrom = toMs(body.importFrom) ?? now;
   const result = await runtime.DB.prepare(
@@ -79,21 +81,23 @@ export async function POST(request: Request) {
       (company_id, name, brand, model, device_type, ip_address, port, protocol, adapter_type, connection_mode,
        timeout_ms, sync_interval_seconds, additional_config, location, status, is_enabled, updated_at,
        comm_key, code_prefix, import_from, test_requested_at, sync_requested_at)
-     VALUES (?, ?, ?, ?, 'Fingerprint + Face', ?, ?, 'TCP', 'zkteco', 'LAN', 10000, ?, '{}', ?, 'connecting', 1, ?, ?, '', ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, 'Fingerprint + Face', ?, ?, ?, ?, 'LAN', 10000, ?, '{}', ?, 'connecting', 1, ?, ?, '', ?, ?, ?)`,
   ).bind(
     companyId,
     String(body.name).trim(),
-    String(body.brand || 'ZKTeco').trim(),
-    String(body.model || 'ZKTeco').trim(),
+    String(body.brand || (isPush ? 'HFSecurity' : 'ZKTeco')).trim(),
+    String(body.model || (isPush ? 'HF-FP07' : 'ZKTeco')).trim(),
     host,
     port,
+    isPush ? 'HTTP' : 'TCP',
+    adapterType,
     Math.max(30, Number(body.syncIntervalSeconds) || 60),
     String(body.location || 'Not specified').trim(),
     now,
     Number(body.commKey ?? 0),
     importFrom,
-    now,
-    now,
+    isPush ? null : now,
+    isPush ? null : now,
   ).run();
 
   const id = Number(result.meta.last_row_id);

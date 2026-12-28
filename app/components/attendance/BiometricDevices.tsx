@@ -27,6 +27,7 @@ type Device = {
   name: string;
   brand: string;
   model: string;
+  adapterType?: string;
   host: string;
   port: number;
   location: string;
@@ -60,6 +61,7 @@ type Draft = {
   codePrefix: string;
   syncIntervalSeconds: string;
   model: string;
+  adapterType: 'zkteco' | 'hfsecurity';
 };
 
 /* helpers */
@@ -110,22 +112,25 @@ const emptyDraft = (companyId = ''): Draft => ({
   codePrefix: '',
   syncIntervalSeconds: '60',
   model: 'ZKTeco',
+  adapterType: 'zkteco',
 });
 
 function draftFrom(d: Device): Draft {
+  const adapterType = d.adapterType === 'hfsecurity' ? 'hfsecurity' : 'zkteco';
   return {
     id: d.id,
     name: d.name,
     companyId: String(d.companyId),
     location: d.location === 'Not specified' ? '' : d.location,
     host: d.host,
-    port: String(d.port || 4370),
+    port: String(d.port || (adapterType === 'hfsecurity' ? 8090 : 4370)),
     commKey: '',
     importFrom: dateInputPk(d.importFrom),
     separateStaff: Boolean(d.codePrefix),
     codePrefix: d.codePrefix,
     syncIntervalSeconds: String(d.syncIntervalSeconds || 60),
-    model: d.model || 'ZKTeco',
+    model: d.model || (adapterType === 'hfsecurity' ? 'HF-FP07' : 'ZKTeco'),
+    adapterType,
   };
 }
 
@@ -133,6 +138,14 @@ type Status = { label: string; tone: 'online' | 'offline' | 'pending' | 'muted';
 
 function deviceStatus(d: Device, agentOnline: boolean): Status {
   if (!d.isEnabled) return { label: 'Disconnected', tone: 'muted', hint: 'Not syncing. History is kept.' };
+  if (d.adapterType === 'hfsecurity') {
+    if (d.status === 'online') return { label: 'Online (HTTP Push)', tone: 'online' };
+    return {
+      label: 'Waiting for device push',
+      tone: 'pending',
+      hint: 'Copy the Push URLs below into the machine’s Communication Settings and tap Save.',
+    };
+  }
   const busy = d.testRequestedAt != null || d.syncRequestedAt != null;
   if (busy && !agentOnline) {
     return { label: 'Waiting for connector', tone: 'pending', hint: 'Start the office connector so it can reach this device.' };
@@ -141,6 +154,14 @@ function deviceStatus(d: Device, agentOnline: boolean): Status {
   if (d.status === 'online') return { label: 'Online', tone: 'online' };
   if (d.status === 'offline') return { label: "Can't reach device", tone: 'offline', hint: d.lastReport?.error || undefined };
   return { label: 'Not checked yet', tone: 'pending' };
+}
+
+function pushUrlsFor(deviceId: number) {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return {
+    recordUrl: `${origin}/api/biometric/hfsecurity?deviceId=${deviceId}&type=record`,
+    heartbeatUrl: `${origin}/api/biometric/hfsecurity?deviceId=${deviceId}&type=heartbeat`,
+  };
 }
 
 /* ------------------------------------------------------------------ small inputs */
@@ -276,7 +297,9 @@ export function BiometricDevices({ flash, deviceId = '' }: { flash: (s: string) 
       separateStaff: draft.separateStaff,
       codePrefix: draft.separateStaff ? draft.codePrefix.trim() : '',
       syncIntervalSeconds: Number(draft.syncIntervalSeconds) || 60,
-      model: draft.model.trim() || 'ZKTeco',
+      model: draft.model.trim() || (draft.adapterType === 'hfsecurity' ? 'HF-FP07' : 'ZKTeco'),
+      brand: draft.adapterType === 'hfsecurity' ? 'HFSecurity' : 'ZKTeco',
+      adapterType: draft.adapterType,
     };
     try {
       const res = await apiFetch(draft.id ? `/api/biometric/devices/${draft.id}` : '/api/biometric/devices', {
@@ -422,17 +445,41 @@ export function BiometricDevices({ flash, deviceId = '' }: { flash: (s: string) 
           )}
           {d.codePrefix && <div><dt>Employee codes</dt><dd>{d.codePrefix}…</dd></div>}
         </dl>
+        {d.adapterType === 'hfsecurity' && (() => {
+          const urls = pushUrlsFor(d.id);
+          const copyUrl = (label: string, val: string) => {
+            void navigator.clipboard?.writeText(val);
+            flash(`${label} copied`);
+          };
+          return (
+            <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'grid', gap: 6 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#334155' }}>Auto-generated Push URLs (paste in device)</div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button type="button" className="secondary-btn btn-sm" onClick={() => copyUrl('Upload Records URL', urls.recordUrl)}>
+                  Copy Upload URL
+                </button>
+                <button type="button" className="secondary-btn btn-sm" onClick={() => copyUrl('Heartbeat URL', urls.heartbeatUrl)}>
+                  Copy Heartbeat URL
+                </button>
+              </div>
+            </div>
+          );
+        })()}
         {d.isEnabled ? (
           <div className="device-actions">
             <button type="button" className="secondary-btn" onClick={() => openEdit(d)}>Edit</button>
-            <button type="button" className="secondary-btn" disabled={busy === 'test' + d.id || d.testRequestedAt != null}
-              onClick={() => queue(d, 'test')}>
-              {d.testRequestedAt != null ? 'Checking…' : 'Test connection'}
-            </button>
-            <button type="button" className="primary-btn" disabled={busy === 'sync' + d.id || d.syncRequestedAt != null}
-              onClick={() => queue(d, 'sync')}>
-              {d.syncRequestedAt != null ? 'Syncing…' : 'Sync now'}
-            </button>
+            {d.adapterType !== 'hfsecurity' && (
+              <>
+                <button type="button" className="secondary-btn" disabled={busy === 'test' + d.id || d.testRequestedAt != null}
+                  onClick={() => queue(d, 'test')}>
+                  {d.testRequestedAt != null ? 'Checking…' : 'Test connection'}
+                </button>
+                <button type="button" className="primary-btn" disabled={busy === 'sync' + d.id || d.syncRequestedAt != null}
+                  onClick={() => queue(d, 'sync')}>
+                  {d.syncRequestedAt != null ? 'Syncing…' : 'Sync now'}
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <div className="device-actions">
@@ -577,15 +624,52 @@ export function BiometricDevices({ flash, deviceId = '' }: { flash: (s: string) 
               </div>
 
               <div className="device-form-section">
-                <h3>Network</h3>
+                <h3>Network &amp; Connection Mode</h3>
                 <div className="form-grid">
-                  <TextField label="IP address" value={draft.host} error={errors.host} placeholder="e.g. 192.168.18.254"
+                  <label className="field wide">
+                    <span>Machine Type</span>
+                    <select
+                      value={draft.adapterType}
+                      onChange={e => {
+                        const next = e.target.value === 'hfsecurity' ? 'hfsecurity' : 'zkteco';
+                        setDraft(cur => ({
+                          ...cur,
+                          adapterType: next,
+                          port: next === 'hfsecurity' && cur.port === '4370' ? '8090' : next === 'zkteco' && cur.port === '8090' ? '4370' : cur.port,
+                          model: next === 'hfsecurity' && cur.model === 'ZKTeco' ? 'HF-FP07' : next === 'zkteco' && cur.model === 'HF-FP07' ? 'ZKTeco' : cur.model,
+                        }));
+                      }}
+                    >
+                      <option value="zkteco">ZKTeco / LAN Pull (Port 4370 · Office Connector)</option>
+                      <option value="hfsecurity">HFSecurity / HeyStar / HTTP Push (Auto-generated URLs · No Connector)</option>
+                    </select>
+                  </label>
+                  <TextField label="IP address" value={draft.host} error={errors.host} placeholder="e.g. 192.168.18.72"
                     inputMode="decimal" onChange={v => set('host', v)} />
                   <TextField label="Port" value={draft.port} error={errors.port} inputMode="numeric"
-                    help="Normally 4370." onChange={v => set('port', v.replace(/\D/g, ''))} />
-                  <TextField label="Communication key" value={draft.commKey} error={errors.commKey} inputMode="numeric"
-                    placeholder={draft.id ? 'Leave empty to keep current' : '0'}
-                    help="Normally 0 (Menu → Comm → Comm Key)." onChange={v => set('commKey', v.replace(/\D/g, ''))} />
+                    help={draft.adapterType === 'hfsecurity' ? 'Normally 8090.' : 'Normally 4370.'}
+                    onChange={v => set('port', v.replace(/\D/g, ''))} />
+                  {draft.adapterType === 'zkteco' && (
+                    <TextField label="Communication key" value={draft.commKey} error={errors.commKey} inputMode="numeric"
+                      placeholder={draft.id ? 'Leave empty to keep current' : '0'}
+                      help="Normally 0 (Menu → Comm → Comm Key)." onChange={v => set('commKey', v.replace(/\D/g, ''))} />
+                  )}
+                  {draft.adapterType === 'hfsecurity' && (
+                    <div className="field wide" style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 12, gap: 8 }}>
+                      <strong style={{ fontSize: 12, color: '#0f172a' }}>
+                        {draft.id ? 'Copy these URLs into your machine (Communication Settings → LAN / Cloud):' : 'After saving, 1-click Copy Push URLs will appear on the device card.'}
+                      </strong>
+                      {draft.id && (() => {
+                        const urls = pushUrlsFor(draft.id);
+                        return (
+                          <div style={{ display: 'grid', gap: 6, fontSize: 11.5 }}>
+                            <div><b>Upload Records URL:</b> <code style={{ wordBreak: 'break-all' }}>{urls.recordUrl}</code></div>
+                            <div><b>Heartbeat URL:</b> <code style={{ wordBreak: 'break-all' }}>{urls.heartbeatUrl}</code></div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
                 </div>
               </div>
 

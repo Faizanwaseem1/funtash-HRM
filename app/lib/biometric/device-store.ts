@@ -42,6 +42,7 @@ export type DeviceInput = {
   commKey?: number | string;
   model?: string;
   brand?: string;
+  adapterType?: string;
   separateStaff?: boolean;
   codePrefix?: string;
   importFrom?: string | number | null;
@@ -101,6 +102,7 @@ export function publicDevice(row: Record<string, unknown>) {
     name: String(row.name ?? ''),
     brand: String(row.brand ?? 'ZKTeco'),
     model: String(row.model ?? ''),
+    adapterType: String(row.adapter_type ?? 'zkteco'),
     host: String(row.ip_address ?? ''),
     port: Number(row.port ?? 4370),
     location: String(row.location ?? ''),
