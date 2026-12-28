@@ -55,6 +55,17 @@ export function LivePunchFeed({
     lastPunch: null,
   });
   const [online, setOnline] = useState(false);
+  const [deviceInfo, setDeviceInfo] = useState<{
+    label: string;
+    detail: string;
+    statusText: string;
+    isOnline: boolean;
+  }>({
+    label: 'Biometric recognition',
+    detail: 'Checking configured biometric machines…',
+    statusText: 'Checking connection',
+    isOnline: false,
+  });
   const [loading, setLoading] = useState(true);
   const [feedError, setFeedError] = useState('');
   const [truncated, setTruncated] = useState(false);
@@ -102,10 +113,89 @@ export function LivePunchFeed({
     try {
       if (!staffIds.current.size) await loadStaffIds();
       const q = new URLSearchParams({ from: range.from, to: range.to });
-      const response = await fetch(withDevice(`/api/biometric/punch?${q.toString()}`, deviceId), { cache: 'no-store' });
+      const [response, devRes] = await Promise.all([
+        fetch(withDevice(`/api/biometric/punch?${q.toString()}`, deviceId), { cache: 'no-store' }),
+        fetch('/api/biometric/devices', { cache: 'no-store' }).catch(() => null),
+      ]);
       const data = (await response.json().catch(() => ({}))) as { punches: PunchApi[]; stats: PunchStats; truncated?: boolean; error?: string };
       if (!response.ok) {
         throw new Error(response.status === 401 ? 'Your session has expired. Please log in again.' : data.error || `HTTP ${response.status}`);
+      }
+
+      if (devRes && devRes.ok) {
+        const devData = (await devRes.json().catch(() => ({}))) as {
+          devices?: {
+            id: number;
+            name: string;
+            companyName?: string;
+            brand?: string;
+            model?: string;
+            ipAddress?: string;
+            port?: number;
+            status?: string;
+            isEnabled?: boolean;
+          }[];
+          agent?: { lastSeenAt: number | null; serverTime: number };
+        };
+        const allDevs = devData.devices || [];
+        const agentAlive = Boolean(
+          devData.agent?.lastSeenAt && (devData.agent.serverTime - devData.agent.lastSeenAt) < 180_000,
+        );
+        const scoped = allDevs.filter(d => {
+          if (deviceId) return String(d.id) === String(deviceId);
+          if (selectedCompany && selectedCompany !== 'All Companies') {
+            return (d.companyName || '') === selectedCompany;
+          }
+          return true;
+        });
+
+        if (scoped.length === 0) {
+          setDeviceInfo({
+            label: 'Biometric recognition',
+            detail: 'No biometric machine is configured for this selection. Add one on the Biometric Devices page.',
+            statusText: 'No machine added',
+            isOnline: false,
+          });
+          setOnline(false);
+        } else if (deviceId || scoped.length === 1) {
+          const d = scoped[0];
+          const devOnline = agentAlive && Boolean(d.isEnabled) && d.status === 'online';
+          const statusText = !d.isEnabled
+            ? 'Disabled'
+            : !agentAlive
+              ? 'Waiting for connector'
+              : d.status === 'online'
+                ? 'Machine connected'
+                : d.status === 'connecting'
+                  ? 'Connecting…'
+                  : 'Machine offline';
+          const modelLabel = [d.brand, d.model].filter(Boolean).join(' ') || 'Biometric device';
+          setDeviceInfo({
+            label: d.name,
+            detail: `${modelLabel} · ${d.ipAddress || 'No IP'}${d.port ? `:${d.port}` : ''}`,
+            statusText,
+            isOnline: devOnline,
+          });
+          setOnline(devOnline);
+        } else {
+          const enabled = scoped.filter(d => d.isEnabled);
+          const connectedCount = agentAlive ? enabled.filter(d => d.status === 'online').length : 0;
+          const names = enabled.slice(0, 3).map(d => d.name).join(', ') + (enabled.length > 3 ? ` +${enabled.length - 3} more` : '');
+          const statusText = !agentAlive
+            ? 'Waiting for connector'
+            : connectedCount > 0
+              ? `${connectedCount}/${enabled.length} connected`
+              : 'Machines offline';
+          setDeviceInfo({
+            label: 'Biometric recognition',
+            detail: enabled.length
+              ? `Syncing from ${enabled.length} machine${enabled.length === 1 ? '' : 's'}: ${names}`
+              : 'All configured machines are currently disabled.',
+            statusText,
+            isOnline: connectedCount > 0,
+          });
+          setOnline(connectedCount > 0);
+        }
       }
       setTruncated(Boolean(data.truncated));
       setFeedError('');
@@ -146,7 +236,6 @@ export function LivePunchFeed({
         })
       );
       setStats(data.stats);
-      setOnline(true);
       if (showMessage) flash('Latest machine attendance loaded');
     } catch (e) {
       setOnline(false);
@@ -250,10 +339,10 @@ export function LivePunchFeed({
       <section className="panel scanner-panel">
         <div className="panel-header">
           <div>
-            <h2>Fingerprint recognition</h2>
+            <h2>{deviceInfo.label}</h2>
           </div>
           <span className={'status-pill ' + (online ? 'online' : 'offline')}>
-            {online ? 'Machine connected' : 'Checking connection'}
+            {deviceInfo.statusText}
           </span>
         </div>
         <div className={loading ? 'fingerprint scanning' : 'fingerprint'}>
@@ -291,7 +380,7 @@ export function LivePunchFeed({
           {syncing ? 'Reading machine…' : 'Refresh live attendance'}
         </button>
         <p className="machine-note">
-          Employee fingerprint and Face ID events are securely synchronized from the shared uFace800 machine.
+          {deviceInfo.detail}
         </p>
       </section>
       <section className="panel punch-feed">
