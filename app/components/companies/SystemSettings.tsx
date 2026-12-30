@@ -5,14 +5,16 @@ import { apiFetch } from '@/app/lib/leave/csrf-client';
 import { companyLogoSrc, getCompanyDetails, registerCompanies, type CompanyItem } from '@/app/types/hrm';
 import { SenderSettings } from '@/app/components/reports/SenderSettings';
 import { useConfirm } from '@/app/components/common/ui-kit';
-import { GEO_MESSAGES, MAX_SETUP_ACCURACY_METERS } from '@/app/lib/attendance/geolocation';
+import { GEO_MESSAGES, MAX_SETUP_ACCURACY_METERS, OFFICE_RADIUS_METERS } from '@/app/lib/attendance/geolocation';
+import { parseCoordinates, type ParseCoordinatesResult } from '@/app/lib/attendance/parse-coordinates';
 
 type OfficeLocation = {
   id: number;
   companyId: number;
   latitude: number;
   longitude: number;
-  accuracyM: number;
+  accuracyM: number | null;
+  source?: 'gps' | 'maps_pin';
   setByUserId: number;
   setByEmail: string | null;
   setByName: string;
@@ -66,6 +68,13 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
   const [officeLocLoading, setOfficeLocLoading] = useState(false);
   const [officeLocBusy, setOfficeLocBusy] = useState(false);
   const [officeLocError, setOfficeLocError] = useState('');
+  const [mapsOpen, setMapsOpen] = useState(false);
+  const [mapsInput, setMapsInput] = useState('');
+  const [mapsParsed, setMapsParsed] = useState<ParseCoordinatesResult | null>(null);
+  const [mapsBusy, setMapsBusy] = useState(false);
+  const [mapsSubmitError, setMapsSubmitError] = useState('');
+  const mapsTriggerRef = useRef<HTMLButtonElement>(null);
+  const mapsInputRef = useRef<HTMLInputElement>(null);
   const [confirm, confirmNode] = useConfirm();
 
   const load = useCallback(async () => {
@@ -114,6 +123,32 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
         .finally(() => setOfficeLocLoading(false));
     }
   }, [company]);
+
+  useEffect(() => {
+    if (!mapsOpen) return;
+    const t = window.setTimeout(() => {
+      if (!mapsInput.trim()) {
+        setMapsParsed(null);
+        return;
+      }
+      setMapsParsed(parseCoordinates(mapsInput));
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [mapsInput, mapsOpen]);
+
+  useEffect(() => {
+    if (!mapsOpen) return;
+    mapsInputRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !mapsBusy) {
+        e.preventDefault();
+        setMapsOpen(false);
+        window.setTimeout(() => mapsTriggerRef.current?.focus(), 0);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mapsOpen, mapsBusy]);
 
   if (error) {
     return (
@@ -242,7 +277,7 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
             <div><strong>Coordinates:</strong> {latitude.toFixed(6)}, {longitude.toFixed(6)}</div>
             <div><strong>Accuracy:</strong> ±{Math.round(accuracy)} m</div>
             <div style={{ color: '#b45309', fontSize: 12 }}>
-              Employees on Starter manual attendance will only be able to check in/out within 80 m of these coordinates.
+              Employees on Starter manual attendance will only be able to check in/out within {OFFICE_RADIUS_METERS} m of these coordinates.
             </div>
           </div>
         ),
@@ -269,6 +304,7 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
         throw new Error(data.error || 'Could not save office location.');
       }
       setOfficeLoc((data.location as OfficeLocation) ?? null);
+      window.dispatchEvent(new Event('hrm-office-location-updated'));
       flash(`Office attendance location saved for ${company.name}.`);
       onChanged();
     } catch (err) {
@@ -284,6 +320,73 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
       setOfficeLocBusy(false);
     }
   };
+
+  const closeMapsDialog = () => {
+    if (mapsBusy) return;
+    setMapsOpen(false);
+    window.setTimeout(() => mapsTriggerRef.current?.focus(), 0);
+  };
+
+  const openMapsDialog = () => {
+    setMapsInput('');
+    setMapsParsed(null);
+    setMapsSubmitError('');
+    setMapsOpen(true);
+  };
+
+  const handleSaveMapsLocation = async () => {
+    if (!canEdit || mapsBusy) return;
+    const immediate = parseCoordinates(mapsInput);
+    setMapsParsed(immediate);
+    if (!immediate.ok) return;
+
+    const ok = await confirm({
+      title: 'Save as office location?',
+      message: (
+        <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+          <div>
+            Save these coordinates as the office location? Employees will be able to check in only within {OFFICE_RADIUS_METERS} m of this point.
+            {officeLoc ? ' This replaces the current office location.' : ''}
+          </div>
+          <div style={{ fontSize: 12, color: '#475569' }}>
+            Latitude {immediate.latitude}, Longitude {immediate.longitude}
+          </div>
+        </div>
+      ),
+      confirmLabel: 'Save as office location',
+      danger: Boolean(officeLoc),
+    });
+    if (!ok) return;
+
+    setMapsBusy(true);
+    setMapsSubmitError('');
+    try {
+      const res = await apiFetch('/api/companies/office-location', {
+        method: 'PUT',
+        body: JSON.stringify({ companyId: company.id, mode: 'maps_pin', rawText: mapsInput }),
+      });
+      const data = await readJson(res);
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not save office location.');
+      }
+      setOfficeLoc((data.location as OfficeLocation) ?? null);
+      window.dispatchEvent(new Event('hrm-office-location-updated'));
+      setMapsOpen(false);
+      window.setTimeout(() => mapsTriggerRef.current?.focus(), 0);
+      flash(data.message || `Office attendance location saved for ${company.name}.`);
+      onChanged();
+    } catch (err) {
+      setMapsSubmitError((err as Error).message || 'Could not save office location.');
+    } finally {
+      setMapsBusy(false);
+    }
+  };
+
+  const companyAddressQuery =
+    company.address && company.address !== 'Not configured' ? company.address.trim() : '';
+  const googleMapsOpenUrl = companyAddressQuery
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(companyAddressQuery)}`
+    : 'https://www.google.com/maps';
 
   return (
     <div style={{ display: 'grid', gap: 18 }}>
@@ -366,17 +469,33 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
             <div>
               <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Attendance location</h3>
               <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
-                Fixed office coordinates for Starter manual check-in/out (80 m radius). <strong>Do this while you are physically at the office.</strong>
+                Fixed office coordinates for Starter manual check-in/out ({OFFICE_RADIUS_METERS} m radius).
               </p>
             </div>
-            <button
-              type="button"
-              className="primary-btn"
-              disabled={!canEdit || officeLocBusy}
-              onClick={handleSetOfficeLocation}
-            >
-              {officeLocBusy ? 'Reading GPS…' : 'Set office location to my current location'}
-            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  disabled={!canEdit || officeLocBusy}
+                  onClick={handleSetOfficeLocation}
+                >
+                  {officeLocBusy ? 'Reading GPS…' : 'Set office location to my current location'}
+                </button>
+                <button
+                  ref={mapsTriggerRef}
+                  type="button"
+                  className="secondary-btn"
+                  disabled={!canEdit || officeLocBusy}
+                  onClick={openMapsDialog}
+                >
+                  Pick office on Google Maps
+                </button>
+              </div>
+              <span style={{ fontSize: 11.5, color: '#64748b' }}>
+                GPS button: Do this while you are physically at the office.
+              </span>
+            </div>
           </div>
 
           {officeLocError && (
@@ -393,9 +512,11 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
                 <div style={{ display: 'grid', gap: 4 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
                     {officeLoc.latitude.toFixed(6)}, {officeLoc.longitude.toFixed(6)}
-                    <span style={{ fontWeight: 500, color: '#64748b', marginLeft: 8, fontSize: 12 }}>
-                      (±{Math.round(officeLoc.accuracyM)} m setup accuracy)
-                    </span>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#64748b' }}>
+                    {officeLoc.source === 'maps_pin'
+                      ? 'Source: Google Maps'
+                      : `Source: GPS (accuracy ${officeLoc.accuracyM !== null ? `${Math.round(officeLoc.accuracyM)} m` : 'unknown'})`}
                   </div>
                   <div style={{ fontSize: 12, color: '#64748b' }}>
                     Set by <strong>{officeLoc.setByName}</strong> on{' '}
@@ -405,7 +526,7 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
                 <a
                   href={`https://www.google.com/maps?q=${officeLoc.latitude},${officeLoc.longitude}`}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="secondary-btn"
                   style={{ textDecoration: 'none' }}
                 >
@@ -419,6 +540,149 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
             )}
           </div>
         </section>
+      )}
+
+      {mapsOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="maps-dialog-title"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            background: 'rgba(15, 23, 42, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 520,
+              background: '#ffffff',
+              borderRadius: 16,
+              padding: '22px 24px',
+              boxShadow: '0 20px 50px rgba(15, 23, 42, 0.2)',
+              display: 'grid',
+              gap: 16,
+              maxHeight: '90vh',
+              overflowY: 'auto',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <h3 id="maps-dialog-title" style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>
+                Pick office on Google Maps
+              </h3>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={closeMapsDialog}
+                disabled={mapsBusy}
+                aria-label="Close dialog"
+              >
+                Close
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gap: 8, padding: '12px 14px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0f172a' }}>Step 1: Find your office on Google Maps</div>
+              <div>
+                <a
+                  href={googleMapsOpenUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="secondary-btn"
+                  style={{ display: 'inline-block', textDecoration: 'none' }}
+                >
+                  Open Google Maps
+                </a>
+              </div>
+              <p style={{ margin: 0, fontSize: 12.5, color: '#475569', lineHeight: 1.5 }}>
+                Switch to Satellite view, zoom into your office building, right-click the exact spot (long-press on a phone), then click the first line to copy the coordinates.
+              </p>
+            </div>
+
+            <div style={{ display: 'grid', gap: 8 }}>
+              <label htmlFor="maps-coords-input" style={{ fontSize: 12.5, fontWeight: 700, color: '#0f172a' }}>
+                Step 2: Paste coordinates or a Google Maps link
+              </label>
+              <input
+                ref={mapsInputRef}
+                id="maps-coords-input"
+                type="text"
+                maxLength={2000}
+                value={mapsInput}
+                onChange={e => setMapsInput(e.target.value)}
+                placeholder="33.6844, 73.0479 or https://www.google.com/maps/..."
+                disabled={mapsBusy}
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  border: '1px solid #cbd5e1',
+                  fontSize: 13.5,
+                  color: '#0f172a',
+                  boxSizing: 'border-box',
+                }}
+              />
+
+              {mapsParsed && mapsParsed.ok && (
+                <div style={{ display: 'grid', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 13, color: '#15803d', fontWeight: 600 }}>
+                    <span>Latitude {mapsParsed.latitude}, Longitude {mapsParsed.longitude}</span>
+                    <a
+                      href={`https://www.google.com/maps?q=${mapsParsed.latitude},${mapsParsed.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'underline' }}
+                    >
+                      Preview on map
+                    </a>
+                  </div>
+                  {mapsParsed.source === 'map_center' && (
+                    <div style={{ padding: '8px 10px', borderRadius: 8, background: '#fefce8', border: '1px solid #fde047', color: '#854d0e', fontSize: 12 }}>
+                      This link only gives the map centre. Check the preview before saving.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {mapsParsed && !mapsParsed.ok && (
+                <div style={{ fontSize: 12.5, color: '#b91c1c', fontWeight: 500 }}>
+                  {mapsParsed.reason}
+                </div>
+              )}
+
+              {mapsSubmitError && (
+                <div style={{ padding: '8px 10px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 12.5 }}>
+                  {mapsSubmitError}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={closeMapsDialog}
+                disabled={mapsBusy}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary-btn"
+                disabled={!mapsParsed?.ok || mapsBusy}
+                onClick={handleSaveMapsLocation}
+              >
+                {mapsBusy ? 'Saving…' : 'Save as office location'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {canEdit && (

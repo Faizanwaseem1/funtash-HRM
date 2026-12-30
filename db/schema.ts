@@ -555,7 +555,8 @@ export const companyOfficeLocations = mysqlTable('company_office_locations', {
   companyId: int('company_id').notNull().references(() => companies.id),
   latitude: decimal('latitude', { precision: 10, scale: 7 }).notNull(),
   longitude: decimal('longitude', { precision: 10, scale: 7 }).notNull(),
-  accuracyM: decimal('accuracy_m', { precision: 8, scale: 2 }).notNull(),
+  accuracyM: decimal('accuracy_m', { precision: 8, scale: 2 }),
+  source: varchar('source', { length: 20 }).notNull().default('gps'),
   setByUserId: int('set_by_user_id').notNull().references(() => users.id),
   setAt: epochMs('set_at').notNull(),
 }, (t) => [uniqueIndex('idx_company_office_locations_company').on(t.companyId)]);

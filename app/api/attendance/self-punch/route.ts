@@ -5,6 +5,7 @@ import { requireAuth } from '@/app/lib/auth/guard';
 import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
 import {
   GEO_MESSAGES,
+  OFFICE_RADIUS_METERS,
   evaluatePunchLocation,
   parseAndValidateGeo,
 } from '@/app/lib/attendance/geolocation';
@@ -195,7 +196,14 @@ export async function POST(request: Request) {
   });
   if (!evalRes.ok) {
     await logRejectedPunch(request, g.user, action, evalRes.error, geo.value);
-    return NextResponse.json({ error: evalRes.error }, { status: evalRes.status });
+    return NextResponse.json(
+      {
+        error: evalRes.error,
+        distanceMeters: evalRes.distanceRounded,
+        allowedRadiusMeters: OFFICE_RADIUS_METERS,
+      },
+      { status: evalRes.status },
+    );
   }
 
   const now = Date.now();

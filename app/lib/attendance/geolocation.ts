@@ -7,7 +7,7 @@
  * suited to the Starter plan, not a cryptographic guarantee of physical presence.
  */
 
-export const OFFICE_RADIUS_METERS = 80;
+export const OFFICE_RADIUS_METERS = 150;
 export const MAX_CHECKIN_ACCURACY_METERS = 100;
 export const MAX_SETUP_ACCURACY_METERS = 50;
 
@@ -17,8 +17,13 @@ export const GEO_MESSAGES = {
   accuracyTooLow: 'Your location is not accurate enough. Move closer to a window or use your phone.',
   setupAccuracyTooLow: `Location accuracy must be within ${MAX_SETUP_ACCURACY_METERS} m. Retry near a window, outdoors, or use a phone.`,
   officeNotSet: 'Your administrator has not set the office location yet.',
-  outsideRadius: (distanceMeters: number) =>
-    `You are about ${distanceMeters} m from the office. Check-in is only allowed within ${OFFICE_RADIUS_METERS} m.`,
+  outsideRadius: (distanceMeters: number) => {
+    const awayLabel =
+      distanceMeters >= 1000
+        ? `${distanceMeters} m (${(distanceMeters / 1000).toFixed(2)} km)`
+        : `${distanceMeters} m`;
+    return `You are ${awayLabel} away from your office check-in location. Check-in/check-out is only allowed within ${OFFICE_RADIUS_METERS} m.`;
+  },
 } as const;
 
 export type GeoPoint = {

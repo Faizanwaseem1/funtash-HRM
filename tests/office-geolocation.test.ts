@@ -14,7 +14,8 @@ const {
       company_id: number;
       latitude: string | number;
       longitude: string | number;
-      accuracy_m: string | number;
+      accuracy_m: string | number | null;
+      source?: string | null;
       set_by_user_id: number;
       set_by_name?: string;
       set_by_email?: string;
@@ -50,11 +51,12 @@ const {
     }
 
     if (q.startsWith('INSERT INTO company_office_locations')) {
-      const [companyId, lat, lng, acc, userId, setAt] = params as [
+      const [companyId, lat, lng, acc, source, userId, setAt] = params as [
         number,
-        number,
-        number,
-        number,
+        string | number,
+        string | number,
+        string | number | null,
+        string,
         number,
         number,
       ];
@@ -63,7 +65,8 @@ const {
         company_id: companyId,
         latitude: Number(lat).toFixed(7),
         longitude: Number(lng).toFixed(7),
-        accuracy_m: Number(acc).toFixed(2),
+        accuracy_m: acc === null || acc === undefined ? null : Number(acc).toFixed(2),
+        source,
         set_by_user_id: userId,
         set_by_name: 'Admin User',
         set_by_email: 'admin@example.com',
@@ -236,12 +239,14 @@ import {
   haversineMeters,
   parseAndValidateGeo,
 } from '@/app/lib/attendance/geolocation';
+import { parseCoordinates } from '@/app/lib/attendance/parse-coordinates';
+import { NextResponse } from 'next/server';
 import { GET as officeGet, PUT as officePut } from '@/app/api/companies/office-location/route';
 import { POST as selfPunchPost } from '@/app/api/attendance/self-punch/route';
 
 describe('geolocation helpers', () => {
   it('exposes the required constants', () => {
-    expect(OFFICE_RADIUS_METERS).toBe(80);
+    expect(OFFICE_RADIUS_METERS).toBe(150);
     expect(MAX_CHECKIN_ACCURACY_METERS).toBe(100);
     expect(MAX_SETUP_ACCURACY_METERS).toBe(50);
   });
@@ -260,11 +265,11 @@ describe('geolocation helpers', () => {
 
   it('compares exact unrounded distance and rounds stored value', () => {
     const office = { latitude: 24.8607, longitude: 67.0011 };
-    // ~80.3 meters north of office (1 deg lat ≈ 111,195 m -> 0.000722 deg ≈ 80.3 m)
-    const justOutsideLat = office.latitude + 80.3 / 111_195;
+    // ~150.3 meters north of office (1 deg lat ≈ 111,195 m)
+    const justOutsideLat = office.latitude + 150.3 / 111_195;
     const distOutside = haversineMeters(office.latitude, office.longitude, justOutsideLat, office.longitude);
-    expect(distOutside).toBeGreaterThan(80);
-    expect(Math.round(distOutside)).toBe(80);
+    expect(distOutside).toBeGreaterThan(150);
+    expect(Math.round(distOutside)).toBe(150);
 
     const outsideEval = evaluatePunchLocation(
       { latitude: justOutsideLat, longitude: office.longitude, accuracy: 15 },
@@ -273,11 +278,11 @@ describe('geolocation helpers', () => {
     expect(outsideEval.ok).toBe(false);
     if (!outsideEval.ok) {
       expect(outsideEval.status).toBe(403);
-      expect(outsideEval.error).toBe(GEO_MESSAGES.outsideRadius(80));
+      expect(outsideEval.error).toBe(GEO_MESSAGES.outsideRadius(150));
     }
 
-    // ~79.7 meters north of office
-    const insideLat = office.latitude + 79.7 / 111_195;
+    // ~149.7 meters north of office
+    const insideLat = office.latitude + 149.7 / 111_195;
     const insideEval = evaluatePunchLocation(
       { latitude: insideLat, longitude: office.longitude, accuracy: 100 },
       office,
@@ -285,7 +290,7 @@ describe('geolocation helpers', () => {
     expect(insideEval).toEqual({
       ok: true,
       distanceExact: expect.any(Number),
-      distanceRounded: 80,
+      distanceRounded: 150,
       locationStatus: 'verified',
     });
 
@@ -300,6 +305,84 @@ describe('geolocation helpers', () => {
       distanceExact: 0,
       distanceRounded: 0,
       locationStatus: 'low_accuracy',
+    });
+  });
+
+  it('parses Google Maps links and coordinate text accurately', () => {
+    for (const s of ['33.6844, 73.0479', '33.6844 73.0479', '33.6844,73.0479']) {
+      expect(parseCoordinates(s)).toEqual({
+        ok: true,
+        latitude: 33.6844,
+        longitude: 73.0479,
+        source: 'text',
+      });
+    }
+
+    expect(parseCoordinates('-33.8688, 151.2093')).toEqual({
+      ok: true,
+      latitude: -33.8688,
+      longitude: 151.2093,
+      source: 'text',
+    });
+
+    const pinUrl =
+      'https://www.google.com/maps/place/Test/@33.6844,73.0479,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d33.68451!4d73.04792';
+    expect(parseCoordinates(pinUrl)).toEqual({
+      ok: true,
+      latitude: 33.68451,
+      longitude: 73.04792,
+      source: 'pin',
+    });
+
+    expect(parseCoordinates('https://www.google.com/maps/@33.6844,73.0479,15z')).toEqual({
+      ok: true,
+      latitude: 33.6844,
+      longitude: 73.0479,
+      source: 'map_center',
+    });
+
+    expect(parseCoordinates('https://www.google.com/maps?q=33.6844,73.0479')).toEqual({
+      ok: true,
+      latitude: 33.6844,
+      longitude: 73.0479,
+      source: 'query',
+    });
+    expect(parseCoordinates('https://www.google.com/maps/search/?api=1&query=33.6844%2C73.0479')).toEqual({
+      ok: true,
+      latitude: 33.6844,
+      longitude: 73.0479,
+      source: 'query',
+    });
+
+    expect(parseCoordinates('33.684412345, 73.047912345')).toEqual({
+      ok: true,
+      latitude: 33.6844123,
+      longitude: 73.0479123,
+      source: 'text',
+    });
+
+    expect(parseCoordinates('999, 73').ok).toBe(false);
+    expect(parseCoordinates('0, 0').ok).toBe(false);
+    expect(parseCoordinates('')).toEqual({
+      ok: false,
+      reason: 'Paste the coordinates or a Google Maps link first.',
+    });
+    expect(parseCoordinates('hello')).toEqual({
+      ok: false,
+      reason: 'Could not read any coordinates. Paste text like 33.6844, 73.0479 or a Google Maps link.',
+    });
+    expect(parseCoordinates(`33°41'03.8"N 73°02'52.4"E`)).toEqual({
+      ok: false,
+      reason: 'Use decimal coordinates such as 33.6844, 73.0479 (right-click the map and click the first line to copy them).',
+    });
+    expect(parseCoordinates('https://maps.app.goo.gl/abc123')).toEqual({
+      ok: false,
+      reason:
+        'Short Google Maps links cannot be read. Right-click the exact spot on the map and copy the coordinates instead.',
+    });
+    expect(parseCoordinates('33,6844 73,0479')).toEqual({
+      ok: false,
+      reason: 'Could not read any coordinates. Paste text like 33.6844, 73.0479 or a Google Maps link.',
     });
   });
 });
@@ -416,18 +499,22 @@ describe('/api/companies/office-location & /api/attendance/self-punch', () => {
     expect(((await accRes.json()) as { error: string }).error).toBe(GEO_MESSAGES.accuracyTooLow);
     expect(state.corrections).toHaveLength(0);
 
-    // 3. Outside 80 m -> 403
+    // 3. Outside 150 m -> 403
     const farRes = await makePunch({
       action: 'check_in',
-      latitude: 24.862,
+      latitude: 24.8625,
       longitude: 67.0011,
       accuracy: 15,
     });
     expect(farRes.status).toBe(403);
-    expect(((await farRes.json()) as { error: string }).error).toContain('Check-in is only allowed within 80 m.');
+    const farJson = (await farRes.json()) as { error: string; distanceMeters?: number; allowedRadiusMeters?: number };
+    expect(farJson.error).toContain('away from your office check-in location');
+    expect(farJson.error).toContain('only allowed within 150 m.');
+    expect(farJson.distanceMeters).toBeGreaterThan(150);
+    expect(farJson.allowedRadiusMeters).toBe(150);
     expect(state.corrections).toHaveLength(0);
 
-    // 4. Inside 80 m -> check_in succeeds
+    // 4. Inside 150 m -> check_in succeeds
     const inRes = await makePunch({
       action: 'check_in',
       remarks: 'Morning arrival',
@@ -439,12 +526,12 @@ describe('/api/companies/office-location & /api/attendance/self-punch', () => {
     expect(state.corrections).toHaveLength(1);
     expect(state.corrections[0].location_status).toBe('verified');
     expect(state.corrections[0].distance_m).toBeGreaterThanOrEqual(0);
-    expect(state.corrections[0].distance_m).toBeLessThanOrEqual(80);
+    expect(state.corrections[0].distance_m).toBeLessThanOrEqual(150);
 
-    // 5. Check-out outside 80 m -> 403
+    // 5. Check-out outside 150 m -> 403
     const outFarRes = await makePunch({
       action: 'check_out',
-      latitude: 24.862,
+      latitude: 24.8625,
       longitude: 67.0011,
       accuracy: 20,
     });
@@ -461,5 +548,154 @@ describe('/api/companies/office-location & /api/attendance/self-punch', () => {
     expect(outOkRes.status).toBe(200);
     expect(state.corrections[0].check_out).not.toBeNull();
     expect(state.corrections[0].location_status).toBe('verified');
+  });
+
+  it('supports Google Maps paste mode with auth/validation/idempotency and enforces 80 m for subsequent punches while preserving old punches', async () => {
+    // 1. Non-admin gets 403
+    requireAuthMock.mockResolvedValueOnce({
+      ok: false,
+      response: NextResponse.json({ error: 'Forbidden' }, { status: 403 }),
+    });
+    const nonAdminRes = await officePut(
+      new Request('https://example.com/api/companies/office-location', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ mode: 'maps_pin', rawText: '33.6844, 73.0479' }),
+      }),
+    );
+    expect(nonAdminRes.status).toBe(403);
+
+    // Company admin of company 12
+    requireAuthMock.mockResolvedValue({
+      ok: true,
+      ctx: {
+        user: {
+          id: 7,
+          email: 'admin@example.com',
+          role: 'company_admin',
+          companyId: 12,
+          employeeId: null,
+        },
+        accessRole: 'company_admin',
+      },
+    });
+
+    // 2. Admin of another company gets 403
+    const crossCompanyRes = await officePut(
+      new Request('https://example.com/api/companies/office-location', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ companyId: 99, mode: 'maps_pin', rawText: '33.6844, 73.0479' }),
+      }),
+    );
+    expect(crossCompanyRes.status).toBe(403);
+
+    // 3. Over 2000 chars, short link, and (0, 0) get 400
+    for (const rawText of [
+      'a'.repeat(2001),
+      'https://maps.app.goo.gl/xyz',
+      '0, 0',
+    ]) {
+      const badRes = await officePut(
+        new Request('https://example.com/api/companies/office-location', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ mode: 'maps_pin', rawText }),
+        }),
+      );
+      expect(badRes.status).toBe(400);
+    }
+
+    // Seed an existing old punch at previous location so we verify it stays intact
+    state.corrections.push({
+      id: 900,
+      employee_id: 501,
+      work_date: '2026-12-29',
+      kind: 'times',
+      check_in: '09:00',
+      check_out: '18:00',
+      reason: 'Yesterday',
+      latitude: 24.8607,
+      longitude: 67.0011,
+      accuracy_m: 15,
+      distance_m: 0,
+      location_status: 'verified',
+    });
+
+    // 4. Valid paste saves with source maps_pin and accuracy NULL, writes 1 audit log
+    const saveRes = await officePut(
+      new Request('https://example.com/api/companies/office-location', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ mode: 'maps_pin', rawText: 'https://www.google.com/maps?q=33.6844,73.0479' }),
+      }),
+    );
+    expect(saveRes.status).toBe(200);
+    const saveJson = (await saveRes.json()) as {
+      location: { latitude: number; longitude: number; accuracyM: number | null; source: string };
+    };
+    expect(saveJson.location.source).toBe('maps_pin');
+    expect(saveJson.location.accuracyM).toBeNull();
+    expect(state.activityLogs).toHaveLength(1);
+    expect(JSON.parse(state.activityLogs[0].details)).toMatchObject({
+      source: 'maps_pin',
+      old: null,
+      new: { latitude: 33.6844, longitude: 73.0479, accuracyM: null, source: 'maps_pin' },
+    });
+
+    // 5. Saving identical coordinates writes no second audit entry
+    const dupRes = await officePut(
+      new Request('https://example.com/api/companies/office-location', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ mode: 'maps_pin', rawText: '33.6844, 73.0479' }),
+      }),
+    );
+    expect(dupRes.status).toBe(200);
+    const dupJson = (await dupRes.json()) as { message?: string };
+    expect(dupJson.message).toBe('Already set to these coordinates.');
+    expect(state.activityLogs).toHaveLength(1);
+
+    // 6. Employee 40 m away can check in; 170 m away is refused; old punch unchanged
+    requireAuthMock.mockResolvedValue({
+      ok: true,
+      ctx: {
+        user: {
+          id: 99,
+          email: 'emp@example.com',
+          role: 'employee',
+          companyId: 12,
+          employeeId: 501,
+        },
+        accessRole: 'employee',
+      },
+    });
+    loadCompanyEntitlementMock.mockResolvedValue({ planCode: 'starter' });
+
+    const far170Lat = 33.6844 + 170 / 111_195;
+    const farRes = await selfPunchPost(
+      new Request('https://example.com/api/attendance/self-punch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'check_in', latitude: far170Lat, longitude: 73.0479, accuracy: 15 }),
+      }),
+    );
+    expect(farRes.status).toBe(403);
+
+    const near40Lat = 33.6844 + 40 / 111_195;
+    const nearRes = await selfPunchPost(
+      new Request('https://example.com/api/attendance/self-punch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'check_in', latitude: near40Lat, longitude: 73.0479, accuracy: 15 }),
+      }),
+    );
+    expect(nearRes.status).toBe(200);
+    expect(state.corrections.find(c => c.id === 900)).toMatchObject({
+      latitude: 24.8607,
+      longitude: 67.0011,
+      distance_m: 0,
+      location_status: 'verified',
+    });
   });
 });
