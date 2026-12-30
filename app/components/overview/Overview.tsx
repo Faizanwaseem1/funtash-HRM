@@ -175,8 +175,8 @@ export function Overview({
         });
       });
 
-    birthdaysSoon.forEach(b =>
-      list.push({ key: 'b-' + b.name + b.next, date: b.next, title: `${b.name}'s birthday`, sub: `In ${b.inDays} day${b.inDays === 1 ? '' : 's'}` }),
+    birthdaysSoon.forEach((b, i) =>
+      list.push({ key: `b-${i}-${b.name}-${b.next}`, date: b.next, title: `${b.name}'s birthday`, sub: `In ${b.inDays} day${b.inDays === 1 ? '' : 's'}` }),
     );
 
     return list.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5);
