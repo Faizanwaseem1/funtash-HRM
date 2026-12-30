@@ -156,6 +156,31 @@ export default function Home() {
       .catch(() => {});
   }, [session?.email, session?.company]);
 
+  // Starter-plan admin banner: check whether office attendance location is configured.
+  const [officeLocationMissing, setOfficeLocationMissing] = useState(false);
+  useEffect(() => {
+    const checkOfficeLocation = () => {
+      if (
+        !inAdminPanel ||
+        !session ||
+        session.subscription?.planCode !== 'starter' ||
+        session.role !== 'admin'
+      ) {
+        setOfficeLocationMissing(false);
+        return;
+      }
+      fetch('/api/companies/office-location', { cache: 'no-store' })
+        .then(res => (res.ok ? (res.json() as Promise<{ location?: unknown | null }>) : null))
+        .then(data => {
+          if (data) setOfficeLocationMissing(!data.location);
+        })
+        .catch(() => {});
+    };
+    checkOfficeLocation();
+    window.addEventListener('hrm-office-location-updated', checkOfficeLocation);
+    return () => window.removeEventListener('hrm-office-location-updated', checkOfficeLocation);
+  }, [inAdminPanel, session?.email, session?.company, session?.role, session?.subscription?.planCode, active]);
+
   // The signed-in admin's own company record (null for super admins).
   const myCompany = useMemo(
     () => (isSuper ? undefined : companyList.find(c => c.name === session?.company)),
@@ -865,6 +890,36 @@ export default function Home() {
         </header>
 
         <div className="content">
+          {inAdminPanel && !session?.subscription?.isBlocked && officeLocationMissing && (
+            <div
+              role="alert"
+              style={{
+                marginBottom: 16,
+                padding: '12px 16px',
+                borderRadius: 10,
+                background: '#fffbeb',
+                border: '1px solid #f59e0b',
+                color: '#92400e',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+                Office attendance location is not set. Starter-plan employees cannot check in or out until you set the office location.
+              </div>
+              <button
+                type="button"
+                className="primary-btn"
+                style={{ whiteSpace: 'nowrap' }}
+                onClick={() => setActive('Companies')}
+              >
+                Set Office Location
+              </button>
+            </div>
+          )}
           {!isSuper && session?.subscription?.isBlocked ? (
             <div className="panel" style={{ maxWidth: 560, margin: '48px auto', padding: 32, textAlign: 'center' }}>
               <h2 style={{ margin: '0 0 8px', color: '#b91c1c' }}>Subscription Access Paused</h2>

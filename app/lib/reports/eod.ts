@@ -259,8 +259,10 @@ export async function buildEodReport(db: DbClient, companyId: number, date: stri
       const checkOut = day.checkOut ? timeIn(day.checkOut, tz) : 'Not checked out';
       if (day.status === 'Incomplete') {
         summary.absent++;
-        return { ...base, status: 'Incomplete (missing punch)', tone: 'red' as const, checkIn, checkOut,
-          note: [day.remarks, 'counts as absent unless HR corrects it'].filter(Boolean).join(' · ') };
+        return {
+          ...base, status: 'Incomplete (missing punch)', tone: 'red' as const, checkIn, checkOut,
+          note: [day.remarks, 'counts as absent unless HR corrects it'].filter(Boolean).join(' · ')
+        };
       }
       summary.present++;
       const extra = [day.remarks, leave ? 'Punched while on approved leave' : ''].filter(Boolean).join(' · ');
@@ -475,8 +477,8 @@ export async function runReport(
   const subject = (opts.kind === 'test' ? '[TEST] ' : '') + renderEodSubject(report);
   const result = opts.recipients.length
     ? await sendCompanyEmail(rt, opts.companyId, {
-        to: opts.recipients, subject, html: renderEodHtml(report, { test: opts.kind === 'test' }), text: renderEodText(report),
-      })
+      to: opts.recipients, subject, html: renderEodHtml(report, { test: opts.kind === 'test' }), text: renderEodText(report),
+    })
     : { status: 'failed' as const, provider: 'none', accepted: 0, failed: 0, results: [] as SendResult['results'], message: 'No recipients configured.' };
   const id = await writeLog(rt.DB, {
     companyId: opts.companyId, reportDate: opts.date, kind: opts.kind, status: result.status, provider: result.provider,
@@ -895,13 +897,13 @@ async function processScheduledSlot(
   const kind = prior.length ? slot.kinds[1] : slot.kinds[0];
   const result = slot.attendancePhase
     ? await runAttendanceReport(rt, {
-        companyId: s.companyId, date: local.date, phase: slot.attendancePhase,
-        kind: kind as AttendanceReportKind, recipients: s.recipients, triggeredBy: 'scheduler', attempt: prior.length + 1,
-      })
+      companyId: s.companyId, date: local.date, phase: slot.attendancePhase,
+      kind: kind as AttendanceReportKind, recipients: s.recipients, triggeredBy: 'scheduler', attempt: prior.length + 1,
+    })
     : await runReport(rt, {
-        companyId: s.companyId, date: local.date,
-        kind: kind as 'scheduled' | 'retry' | 'scheduled_2' | 'retry_2', recipients: s.recipients, triggeredBy: 'scheduler', attempt: prior.length + 1,
-      });
+      companyId: s.companyId, date: local.date,
+      kind: kind as 'scheduled' | 'retry' | 'scheduled_2' | 'retry_2', recipients: s.recipients, triggeredBy: 'scheduler', attempt: prior.length + 1,
+    });
   return `${result.status} (${tag})`;
 }
 

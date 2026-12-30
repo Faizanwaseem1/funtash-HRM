@@ -1,6 +1,7 @@
   import {
   boolean,
   customType,
+  decimal,
   double,
   index,
   int,
@@ -538,11 +539,26 @@ export const attendanceCorrections = mysqlTable('attendance_corrections', {
   checkIn: varchar('check_in', { length: 16 }),
   checkOut: varchar('check_out', { length: 16 }),
   reason: text('reason').notNull(),
+  latitude: decimal('latitude', { precision: 10, scale: 7 }),
+  longitude: decimal('longitude', { precision: 10, scale: 7 }),
+  accuracyM: decimal('accuracy_m', { precision: 8, scale: 2 }),
+  distanceM: int('distance_m'),
+  locationStatus: varchar('location_status', { length: 20 }),
   createdBy: varchar('created_by', { length: 191 }),
   createdAt: epochMs('created_at').notNull(),
   updatedBy: varchar('updated_by', { length: 191 }),
   updatedAt: epochMs('updated_at').notNull(),
 }, (t) => [uniqueIndex('idx_attendance_corrections_emp_date').on(t.employeeId, t.workDate)]);
+
+export const companyOfficeLocations = mysqlTable('company_office_locations', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  latitude: decimal('latitude', { precision: 10, scale: 7 }).notNull(),
+  longitude: decimal('longitude', { precision: 10, scale: 7 }).notNull(),
+  accuracyM: decimal('accuracy_m', { precision: 8, scale: 2 }).notNull(),
+  setByUserId: int('set_by_user_id').notNull().references(() => users.id),
+  setAt: epochMs('set_at').notNull(),
+}, (t) => [uniqueIndex('idx_company_office_locations_company').on(t.companyId)]);
 
 export const userSessions = mysqlTable('user_sessions', {
   id: varchar('id', { length: 191 }).primaryKey(),

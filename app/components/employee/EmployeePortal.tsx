@@ -14,6 +14,7 @@ import { Icon, StatusBadge } from '@/app/components/common/ui-kit';
 import { EmployeeLoans } from '@/app/components/employees/EmployeeLoans';
 import { EmployeeAssets } from '@/app/components/inventory/EmployeeAssets';
 import { EmployeePerformanceView } from './EmployeePerformanceView';
+import { GEO_MESSAGES, MAX_CHECKIN_ACCURACY_METERS } from '@/app/lib/attendance/geolocation';
 
 import { getAmountInWords } from '@/app/components/payroll/payrollTypes';
 import {
@@ -306,13 +307,46 @@ export function EmployeePortal({
     };
   }, [isStarter, nowPk, selfPunchRev]);
 
+  const [selfGeoError, setSelfGeoError] = useState('');
+
   const handleSelfPunch = async (action: 'check_in' | 'check_out') => {
     if (!isStarter || selfBusy) return;
+    setSelfGeoError('');
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setSelfGeoError(GEO_MESSAGES.unavailable);
+      flash(GEO_MESSAGES.unavailable);
+      return;
+    }
     setSelfBusy(action);
     try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 0,
+        });
+      }).catch((err: GeolocationPositionError | unknown) => {
+        const code = typeof err === 'object' && err !== null && 'code' in err ? (err as GeolocationPositionError).code : 0;
+        const msg = code === 1 ? GEO_MESSAGES.denied : GEO_MESSAGES.unavailable;
+        throw new Error(msg);
+      });
+
+      const { latitude, longitude, accuracy } = pos.coords;
+      if (!Number.isFinite(accuracy) || accuracy > MAX_CHECKIN_ACCURACY_METERS) {
+        setSelfGeoError(GEO_MESSAGES.accuracyTooLow);
+        flash(GEO_MESSAGES.accuracyTooLow);
+        return;
+      }
+
       const res = await apiFetch('/api/attendance/self-punch', {
         method: 'POST',
-        body: JSON.stringify({ action, remarks: selfRemarks.trim() }),
+        body: JSON.stringify({
+          action,
+          remarks: selfRemarks.trim(),
+          latitude,
+          longitude,
+          accuracy,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
@@ -325,7 +359,9 @@ export function EmployeePortal({
         remarks?: string;
       };
       if (!res.ok) {
-        flash(data.error || 'Could not record attendance.');
+        const errMsg = data.error || 'Could not record attendance.';
+        setSelfGeoError(errMsg);
+        flash(errMsg);
         return;
       }
       if (typeof data.serverNowMs === 'number') {
@@ -342,8 +378,10 @@ export function EmployeePortal({
       setSelfRemarks('');
       setSelfPunchRev(r => r + 1);
       flash(data.message || (action === 'check_in' ? 'Checked in.' : 'Checked out.'));
-    } catch {
-      flash('Could not reach the server.');
+    } catch (err) {
+      const msg = err instanceof Error && err.message ? err.message : GEO_MESSAGES.unavailable;
+      setSelfGeoError(msg);
+      flash(msg);
     } finally {
       setSelfBusy('');
     }
@@ -1518,6 +1556,26 @@ export function EmployeePortal({
                         {selfBusy === 'check_out' ? 'Checking Out…' : punchStatus === 'checked_out' ? `Checked Out (${selfPunch?.checkOutLabel})` : 'Check Out'}
                       </button>
                     </div>
+                    {selfGeoError && (
+                      <div
+                        role="alert"
+                        style={{
+                          marginTop: '12px',
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          background: '#fef2f2',
+                          border: '1px solid #fecaca',
+                          color: '#b91c1c',
+                          fontSize: '12.5px',
+                          fontWeight: 500,
+                        }}
+                      >
+                        {selfGeoError}
+                      </div>
+                    )}
+                    <p style={{ margin: '10px 0 0', fontSize: '11.5px', color: '#64748b' }}>
+                      Location is read only at the moment of check-in or check-out, never in the background.
+                    </p>
                   </section>
                 );
               })()}

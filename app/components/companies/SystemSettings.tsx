@@ -4,6 +4,20 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/app/lib/leave/csrf-client';
 import { companyLogoSrc, getCompanyDetails, registerCompanies, type CompanyItem } from '@/app/types/hrm';
 import { SenderSettings } from '@/app/components/reports/SenderSettings';
+import { useConfirm } from '@/app/components/common/ui-kit';
+import { GEO_MESSAGES, MAX_SETUP_ACCURACY_METERS } from '@/app/lib/attendance/geolocation';
+
+type OfficeLocation = {
+  id: number;
+  companyId: number;
+  latitude: number;
+  longitude: number;
+  accuracyM: number;
+  setByUserId: number;
+  setByEmail: string | null;
+  setByName: string;
+  setAt: number;
+};
 type Me = { role: string; companyId: number | null; email: string };
 
 type Draft = {
@@ -48,6 +62,11 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
   const [busy, setBusy] = useState('');
   const [logoBust, setLogoBust] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [officeLoc, setOfficeLoc] = useState<OfficeLocation | null>(null);
+  const [officeLocLoading, setOfficeLocLoading] = useState(false);
+  const [officeLocBusy, setOfficeLocBusy] = useState(false);
+  const [officeLocError, setOfficeLocError] = useState('');
+  const [confirm, confirmNode] = useConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -86,6 +105,13 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
     if (company) {
       setDraft(toDraft(company));
       setFields({});
+      setOfficeLocError('');
+      setOfficeLocLoading(true);
+      fetch(`/api/companies/office-location?companyId=${company.id}`, { cache: 'no-store' })
+        .then(r => (r.ok ? (r.json() as Promise<{ location?: OfficeLocation | null }>) : { location: null }))
+        .then(d => setOfficeLoc(d.location ?? null))
+        .catch(() => setOfficeLoc(null))
+        .finally(() => setOfficeLocLoading(false));
     }
   }, [company]);
 
@@ -180,6 +206,85 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
     </label>
   );
 
+  const handleSetOfficeLocation = async () => {
+    if (!canEdit || officeLocBusy) return;
+    setOfficeLocError('');
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setOfficeLocError(GEO_MESSAGES.unavailable);
+      return;
+    }
+
+    setOfficeLocBusy(true);
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 0,
+        });
+      });
+
+      const latitude = Number(pos.coords.latitude);
+      const longitude = Number(pos.coords.longitude);
+      const accuracy = Number(pos.coords.accuracy);
+
+      if (!Number.isFinite(accuracy) || accuracy > MAX_SETUP_ACCURACY_METERS) {
+        setOfficeLocError(
+          `Current accuracy is ${Math.round(accuracy)} m (must be within ${MAX_SETUP_ACCURACY_METERS} m). ${GEO_MESSAGES.setupAccuracyTooLow}`,
+        );
+        return;
+      }
+
+      const okFirst = await confirm({
+        title: `Set office location for ${company.name}?`,
+        message: (
+          <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+            <div><strong>Coordinates:</strong> {latitude.toFixed(6)}, {longitude.toFixed(6)}</div>
+            <div><strong>Accuracy:</strong> ±{Math.round(accuracy)} m</div>
+            <div style={{ color: '#b45309', fontSize: 12 }}>
+              Employees on Starter manual attendance will only be able to check in/out within 80 m of these coordinates.
+            </div>
+          </div>
+        ),
+        confirmLabel: officeLoc ? 'Continue' : 'Save office location',
+      });
+      if (!okFirst) return;
+
+      if (officeLoc) {
+        const okReplace = await confirm({
+          title: 'Replace existing office location?',
+          message: `This will replace the saved location (${officeLoc.latitude.toFixed(6)}, ${officeLoc.longitude.toFixed(6)}) for ${company.name}. The change will be recorded in the activity log.`,
+          confirmLabel: 'Yes, replace office location',
+          danger: true,
+        });
+        if (!okReplace) return;
+      }
+
+      const res = await apiFetch('/api/companies/office-location', {
+        method: 'PUT',
+        body: JSON.stringify({ companyId: company.id, latitude, longitude, accuracy }),
+      });
+      const data = await readJson(res);
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not save office location.');
+      }
+      setOfficeLoc((data.location as OfficeLocation) ?? null);
+      flash(`Office attendance location saved for ${company.name}.`);
+      onChanged();
+    } catch (err) {
+      const geoErr = err as { code?: number; message?: string };
+      if (geoErr?.code === 1) {
+        setOfficeLocError(GEO_MESSAGES.denied);
+      } else if (geoErr?.code === 2 || geoErr?.code === 3) {
+        setOfficeLocError(GEO_MESSAGES.unavailable);
+      } else {
+        setOfficeLocError(geoErr?.message || 'Could not save office location.');
+      }
+    } finally {
+      setOfficeLocBusy(false);
+    }
+  };
+
   return (
     <div style={{ display: 'grid', gap: 18 }}>
       <section className="panel" style={{ padding: '22px 24px', borderRadius: 16 }}>
@@ -257,6 +362,67 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
 
       {canEdit && (
         <section className="panel" style={{ padding: '22px 24px', borderRadius: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 14, flexWrap: 'wrap' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Attendance location</h3>
+              <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
+                Fixed office coordinates for Starter manual check-in/out (80 m radius). <strong>Do this while you are physically at the office.</strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              className="primary-btn"
+              disabled={!canEdit || officeLocBusy}
+              onClick={handleSetOfficeLocation}
+            >
+              {officeLocBusy ? 'Reading GPS…' : 'Set office location to my current location'}
+            </button>
+          </div>
+
+          {officeLocError && (
+            <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 12.5 }}>
+              {officeLocError}
+            </div>
+          )}
+
+          <div style={{ marginTop: 14, padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+            {officeLocLoading ? (
+              <span style={{ fontSize: 12.5, color: '#64748b' }}>Loading office location…</span>
+            ) : officeLoc ? (
+              <>
+                <div style={{ display: 'grid', gap: 4 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
+                    {officeLoc.latitude.toFixed(6)}, {officeLoc.longitude.toFixed(6)}
+                    <span style={{ fontWeight: 500, color: '#64748b', marginLeft: 8, fontSize: 12 }}>
+                      (±{Math.round(officeLoc.accuracyM)} m setup accuracy)
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#64748b' }}>
+                    Set by <strong>{officeLoc.setByName}</strong> on{' '}
+                    {new Date(officeLoc.setAt).toLocaleString('en-PK', { timeZone: 'Asia/Karachi', dateStyle: 'medium', timeStyle: 'short' })}
+                  </div>
+                </div>
+                <a
+                  href={`https://www.google.com/maps?q=${officeLoc.latitude},${officeLoc.longitude}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="secondary-btn"
+                  style={{ textDecoration: 'none' }}
+                >
+                  View on map
+                </a>
+              </>
+            ) : (
+              <div style={{ fontSize: 13, color: '#b45309', fontWeight: 600 }}>
+                Not set — Starter employees cannot check in or out until you set the office location.
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {canEdit && (
+        <section className="panel" style={{ padding: '22px 24px', borderRadius: 16 }}>
           <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Outgoing email</h3>
           <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
             Who emails from the HRM (daily reports, announcements) come from for <b>{company.name}</b>.
@@ -271,6 +437,7 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
           />
         </section>
       )}
+      {confirmNode}
     </div>
   );
 }

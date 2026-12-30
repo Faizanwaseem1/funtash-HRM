@@ -3,6 +3,11 @@ import type { DbClient } from '@/db';
 import { getRuntimeEnv } from '@/app/lib/runtime';
 import { requireAuth } from '@/app/lib/auth/guard';
 import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
+import {
+  GEO_MESSAGES,
+  evaluatePunchLocation,
+  parseAndValidateGeo,
+} from '@/app/lib/attendance/geolocation';
 
 const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 
@@ -115,15 +120,82 @@ export async function GET(request: Request) {
   });
 }
 
+async function logRejectedPunch(
+  request: Request,
+  user: { id: number; email: string; role: string; companyId: number | null },
+  action: string,
+  reason: string,
+  geo?: { latitude: number; longitude: number; accuracy: number },
+) {
+  try {
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || request.headers.get('x-real-ip') || null;
+    await runtime.DB.prepare(
+      `INSERT INTO activity_log
+       (user_id, user_email, user_name, login_role, access_role, company_id, page, method, path, action, details, ip, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        user.id,
+        user.email,
+        user.email,
+        user.role,
+        user.role,
+        user.companyId,
+        'EmployeePortal',
+        'POST',
+        '/api/attendance/self-punch',
+        `self_punch_rejected:${action}`,
+        JSON.stringify({ reason, ...(geo ? { lat: geo.latitude, lng: geo.longitude, accuracy: geo.accuracy } : {}) }),
+        ip,
+        Date.now(),
+      )
+      .run();
+  } catch {
+    // Do not mask the 4xx geolocation response if audit logging fails.
+  }
+}
+
 /** POST /api/attendance/self-punch — Starter plan employee records today's manual check-in or check-out. */
 export async function POST(request: Request) {
   const g = await requireStarterEmployee(request, false);
   if (!g.ok) return g.response;
 
-  const body = (await request.json().catch(() => ({}))) as { action?: string; remarks?: string };
+  const body = (await request.json().catch(() => ({}))) as {
+    action?: string;
+    remarks?: string;
+    latitude?: unknown;
+    longitude?: unknown;
+    accuracy?: unknown;
+  };
   const action = body.action === 'check_in' || body.action === 'check_out' ? body.action : null;
   if (!action) {
     return NextResponse.json({ error: 'Choose check_in or check_out.' }, { status: 400 });
+  }
+
+  const geo = parseAndValidateGeo(body);
+  if (!geo.ok) {
+    await logRejectedPunch(request, g.user, action, geo.error);
+    return NextResponse.json({ error: geo.error }, { status: 400 });
+  }
+
+  const office = await runtime.DB.prepare(
+    'SELECT latitude, longitude FROM company_office_locations WHERE company_id = ? LIMIT 1',
+  )
+    .bind(g.companyId)
+    .first<{ latitude: string | number; longitude: string | number }>();
+
+  if (!office) {
+    await logRejectedPunch(request, g.user, action, GEO_MESSAGES.officeNotSet, geo.value);
+    return NextResponse.json({ error: GEO_MESSAGES.officeNotSet }, { status: 403 });
+  }
+
+  const evalRes = evaluatePunchLocation(geo.value, {
+    latitude: Number(office.latitude),
+    longitude: Number(office.longitude),
+  });
+  if (!evalRes.ok) {
+    await logRejectedPunch(request, g.user, action, evalRes.error, geo.value);
+    return NextResponse.json({ error: evalRes.error }, { status: evalRes.status });
   }
 
   const now = Date.now();
@@ -152,18 +224,47 @@ export async function POST(request: Request) {
     if (state.row?.id) {
       await runtime.DB.prepare(
         `UPDATE attendance_corrections
-            SET kind = 'times', check_in = ?, check_out = NULL, reason = ?, updated_by = ?, updated_at = ?
+            SET kind = 'times', check_in = ?, check_out = NULL, reason = ?,
+                latitude = ?, longitude = ?, accuracy_m = ?, distance_m = ?, location_status = ?,
+                updated_by = ?, updated_at = ?
           WHERE id = ?`,
       )
-        .bind(hhmm, reason, g.user.email, now, state.row.id)
+        .bind(
+          hhmm,
+          reason,
+          geo.value.latitude,
+          geo.value.longitude,
+          geo.value.accuracy,
+          evalRes.distanceRounded,
+          evalRes.locationStatus,
+          g.user.email,
+          now,
+          state.row.id,
+        )
         .run();
     } else {
       await runtime.DB.prepare(
         `INSERT INTO attendance_corrections
-         (employee_id, work_date, kind, check_in, check_out, reason, created_by, created_at, updated_by, updated_at)
-         VALUES (?, ?, 'times', ?, NULL, ?, ?, ?, ?, ?)`,
+         (employee_id, work_date, kind, check_in, check_out, reason,
+          latitude, longitude, accuracy_m, distance_m, location_status,
+          created_by, created_at, updated_by, updated_at)
+         VALUES (?, ?, 'times', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-        .bind(g.employeeId, today, hhmm, reason, g.user.email, now, g.user.email, now)
+        .bind(
+          g.employeeId,
+          today,
+          hhmm,
+          reason,
+          geo.value.latitude,
+          geo.value.longitude,
+          geo.value.accuracy,
+          evalRes.distanceRounded,
+          evalRes.locationStatus,
+          g.user.email,
+          now,
+          g.user.email,
+          now,
+        )
         .run();
     }
 
@@ -197,10 +298,23 @@ export async function POST(request: Request) {
 
   await runtime.DB.prepare(
     `UPDATE attendance_corrections
-        SET check_out = ?, reason = ?, updated_by = ?, updated_at = ?
+        SET check_out = ?, reason = ?,
+            latitude = ?, longitude = ?, accuracy_m = ?, distance_m = ?, location_status = ?,
+            updated_by = ?, updated_at = ?
       WHERE id = ?`,
   )
-    .bind(hhmm, nextReason, g.user.email, now, state.row!.id)
+    .bind(
+      hhmm,
+      nextReason,
+      geo.value.latitude,
+      geo.value.longitude,
+      geo.value.accuracy,
+      evalRes.distanceRounded,
+      evalRes.locationStatus,
+      g.user.email,
+      now,
+      state.row!.id,
+    )
     .run();
 
   return NextResponse.json({
