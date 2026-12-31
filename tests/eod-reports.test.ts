@@ -18,7 +18,7 @@ import {
   isValidTimeZone,
   localNow,
   schedulerTick,
-  type EodRuntime,
+  type EodRuntime,   
 } from '@/app/lib/reports/eod';
 import { POST as cronPost } from '@/app/api/reports/eod/cron/route';
 import { eodRuntime } from '@/app/lib/reports/eod-auth';
@@ -30,7 +30,7 @@ type MockLogRow = {
   kind: string;
   status: string;
   attempt: number;
-  created_at: number;
+  created_at: number;  
 };
 
 function createMockDb(opts: {
@@ -143,7 +143,7 @@ function createMockDb(opts: {
     async batch<T = Record<string, unknown>>(stmts: PreparedStatement[]) {
       return Promise.all(stmts.map(s => s.run())) as unknown as Promise<import('@/db').DbResult<T>[]>;
     },
-    async exec() {},
+    async exec() { },
   };
 
   return { db, logs };
