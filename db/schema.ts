@@ -366,6 +366,7 @@ export const announcements = mysqlTable('announcements', {
 
 export const notifications = mysqlTable('notifications', {
   id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').references(() => companies.id),
   userId: varchar('user_id', { length: 191 }).notNull(),
   employeeId: int('employee_id').references(() => employees.id),
   kind: varchar('kind', { length: 64 }).notNull(),
@@ -377,10 +378,14 @@ export const notifications = mysqlTable('notifications', {
   emailTo: varchar('email_to', { length: 191 }),
   sentAt: epochMs('sent_at'),
   readAt: epochMs('read_at'),
+  dedupKey: varchar('dedup_key', { length: 191 }),
+  metadata: text('metadata'),
 }, (t) => [
   index('idx_notifications_user_read').on(t.userId, t.readAt),
   index('idx_notifications_schedule').on(t.scheduledFor, t.sentAt),
   index('idx_notifications_employee').on(t.employeeId, t.readAt),
+  uniqueIndex('uq_notifications_dedup').on(t.dedupKey),
+  index('idx_notifications_company').on(t.companyId, t.scheduledFor),
 ]);
 
 export const communicationBroadcasts = mysqlTable('communication_broadcasts', {
@@ -1086,3 +1091,35 @@ export const companyBranches = mysqlTable('company_branches', {
 }, (t) => [
   uniqueIndex('uq_company_branch').on(t.companyId, t.name),
 ]);
+
+export const employeeNotices = mysqlTable('employee_notices', {
+  id: int('id').primaryKey().autoincrement(),
+  companyId: int('company_id').notNull().references(() => companies.id),
+  employeeId: int('employee_id').notNull().references(() => employees.id),
+  noticeType: varchar('notice_type', { length: 32 }).notNull(), // appreciation | warning
+  subject: varchar('subject', { length: 255 }).notNull(),
+  message: text('message').notNull(),
+  issuedByUserId: int('issued_by_user_id'),
+  issuedByName: varchar('issued_by_name', { length: 191 }).notNull(),
+  emailSent: boolean('email_sent').notNull().default(false),
+  emailError: text('email_error'),
+  notificationId: int('notification_id'),
+  createdAt: epochMs('created_at').notNull(),
+}, (t) => [
+  index('idx_emp_notices_company_emp').on(t.companyId, t.employeeId, t.createdAt),
+  index('idx_emp_notices_type').on(t.noticeType),
+]);
+
+export const companyNotificationSettings = mysqlTable('company_notification_settings', {
+  companyId: int('company_id').primaryKey().references(() => companies.id),
+  holidayRemindersEnabled: boolean('holiday_reminders_enabled').notNull().default(true),
+  holidayDaysBefore: int('holiday_days_before').notNull().default(3),
+  birthdayRemindersEnabled: boolean('birthday_reminders_enabled').notNull().default(true),
+  birthdayDaysBefore: int('birthday_days_before').notNull().default(1),
+  attendanceAlertsEnabled: boolean('attendance_alerts_enabled').notNull().default(true),
+  documentExpiryEnabled: boolean('document_expiry_enabled').notNull().default(true),
+  documentExpiryDaysBefore: int('document_expiry_days_before').notNull().default(14),
+  leaveStatusEmailEnabled: boolean('leave_status_email_enabled').notNull().default(true),
+  noticeEmailEnabled: boolean('notice_email_enabled').notNull().default(true),
+  updatedAt: epochMs('updated_at').notNull(),
+});

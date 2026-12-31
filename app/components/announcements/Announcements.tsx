@@ -5,6 +5,7 @@ import { AnnouncementCategory, AnnouncementItem, Modal } from '@/app/types/hrm';
 import { PageHeader } from '@/app/components/common/UI';
 import { useCompanies } from '@/app/hooks/useCompanies';
 import { Icon, RowMenu, Tabs, useConfirm } from '@/app/components/common/ui-kit';
+import { NotificationAutomationCard } from './NotificationAutomationCard';
 import { announcementShareText, getWhatsAppMode, openWhatsApp, type WhatsAppMode } from '@/app/lib/announcements/share';
 
 /** Extra fields the server sends with each announcement. */
@@ -273,6 +274,9 @@ export function Announcements({
           </button>
         )}
       </PageHeader>
+
+      {/* Automated Notifications & Reminders */}
+      {isAdmin && <NotificationAutomationCard flash={flash} />}
 
       {/* Filter & search */}
       <div

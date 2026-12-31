@@ -1,9 +1,9 @@
-import type { DbClient } from '@/db';
 import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
+import { ensureCompanyNotificationsTriggered, type NotificationRuntime } from '@/app/lib/notifications/service';
 
-const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
+const runtime = getRuntimeEnv() as unknown as NotificationRuntime;
 
 /**
  * GET /api/notifications — own unread (or ?all=1) notifications only.
@@ -12,6 +12,11 @@ const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
 export async function GET(request: Request) {
   const auth = await requireAuthD1(request);
   if (!auth.ok) return auth.response;
+
+  const companyId = auth.user.companyId ?? auth.scope;
+  if (companyId) {
+    await ensureCompanyNotificationsTriggered(runtime, companyId);
+  }
 
   const q = new URL(request.url).searchParams;
   const includeRead = q.get('all') === '1';
@@ -66,6 +71,11 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requireAuthD1(request);
   if (!auth.ok) return auth.response;
+
+  const companyId = auth.user.companyId ?? auth.scope;
+  if (companyId) {
+    await ensureCompanyNotificationsTriggered(runtime, companyId);
+  }
 
   const b = (await request.json().catch(() => ({}))) as { ids?: unknown; all?: unknown };
   const now = Date.now();

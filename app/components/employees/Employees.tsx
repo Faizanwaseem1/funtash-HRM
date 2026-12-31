@@ -17,6 +17,7 @@ import { Icon, RowMenu, StatusBadge, compareStaffId, useConfirm } from '@/app/co
 
 import { empIdOf, openDocument, downloadEmployeeCV } from './employeeCvPdf';
 import { EmployeeProfileModal } from './EmployeeProfileModal';
+import { EmployeeNoticeModal } from './EmployeeNoticeModal';
 
 export { empIdOf, downloadEmployeeCV, EmployeeProfileModal };
 
@@ -194,6 +195,7 @@ export function Employees({
 
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
+  const [noticeEmployee, setNoticeEmployee] = useState<Employee | null>(null);
 
   useEffect(() => {
     if (selectedCompany && selectedCompany !== 'All Companies') {
@@ -678,6 +680,7 @@ export function Employees({
                         items={[
                           { label: 'View profile', icon: 'user', onClick: () => setSelectedEmployee(e) },
                           { label: 'Edit', icon: 'edit', onClick: () => setEditingEmployee(e) },
+                          { label: 'Notice', icon: 'mail', onClick: () => setNoticeEmployee(e) },
                           ...(hasInventory ? [{
                             label: 'Allocate inventory',
                             icon: 'plus' as const,
@@ -702,6 +705,14 @@ export function Employees({
 
         </div>
       </section>
+
+      {noticeEmployee && (
+        <EmployeeNoticeModal
+          employee={noticeEmployee}
+          onClose={() => setNoticeEmployee(null)}
+          onNoticeSent={() => flash(`Notice sent to ${noticeEmployee.name}`)}
+        />
+      )}
 
       {selectedEmployee && (
         <EmployeeProfileModal

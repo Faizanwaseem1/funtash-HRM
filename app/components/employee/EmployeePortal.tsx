@@ -495,11 +495,23 @@ export function EmployeePortal({
     scheduledFor: number;
   };
   const [dbNotifications, setDbNotifications] = useState<PortalNotif[]>([]);
+  const [personalNotices, setPersonalNotices] = useState<Array<{
+    id: number;
+    noticeType: 'appreciation' | 'warning';
+    subject: string;
+    message: string;
+    issuedByName: string;
+    createdAt: number;
+  }>>([]);
 
   const loadDbNotifications = () => {
     apiFetch('/api/notifications')
       .then(r => (r.ok ? (r.json() as Promise<{ notifications?: PortalNotif[] }>) : { notifications: [] }))
       .then(d => setDbNotifications(Array.isArray(d?.notifications) ? d.notifications : []))
+      .catch(() => {});
+    apiFetch('/api/employees/notices')
+      .then(r => (r.ok ? (r.json() as Promise<{ notices?: typeof personalNotices }>) : { notices: [] }))
+      .then(d => setPersonalNotices(Array.isArray(d?.notices) ? d.notices : []))
       .catch(() => {});
   };
   useEffect(() => {
@@ -571,16 +583,20 @@ export function EmployeePortal({
 
     dbNotifications.forEach(n => {
       const inventory = n.kind === 'inventory_allocated' || n.kind === 'inventory_returned';
+      const isAppreciation = n.kind === 'appreciation_notice';
+      const isWarning = n.kind === 'warning_notice' || n.kind === 'attendance_irregularity' || n.kind === 'document_expiry';
+      const isNotice = isAppreciation || n.kind === 'warning_notice';
       list.push({
         id: `db-notif-${n.id}`,
-        icon: inventory ? (n.kind === 'inventory_returned' ? '↩' : '⧉') : '•',
-        color: inventory ? (n.kind === 'inventory_returned' ? 'amber' : 'violet') : 'blue',
+        icon: inventory ? (n.kind === 'inventory_returned' ? '↩' : '⧉') : isAppreciation ? '★' : isWarning ? '⚠' : '•',
+        color: inventory ? (n.kind === 'inventory_returned' ? 'amber' : 'violet') : isAppreciation ? 'green' : isWarning ? 'red' : 'blue',
         title: n.title,
         desc: n.body,
         meta: new Date(n.scheduledFor).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
         onClick: () => {
           void markNotificationsRead([n.id]);
           if (hasAssets && (inventory || (n.actionPath && /assets/i.test(n.actionPath)))) setActive('Assets');
+          else if (isNotice && hasAnnouncements) setActive('Notices');
         },
       });
     });
@@ -2429,17 +2445,75 @@ export function EmployeePortal({
             <VideoMeetings session={session} flash={flash} />
           )}
 
-          {/* TAB 5: ANNOUNCEMENTS */}
+          {/* TAB 5: ANNOUNCEMENTS & PERSONAL NOTICES */}
           {active === 'Notices' && hasAnnouncements && (
             <>
               <div style={{ marginBottom: '20px' }}>
                 <h1 style={{ fontSize: '21px', fontWeight: 600, color: '#0f172a', margin: 0 }}>
-                  Announcements
+                  Notices &amp; Announcements
                 </h1>
                 <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748b' }}>
-                  Company circulars, official notices, and office policies.
+                  Your appreciation &amp; warning notices, company circulars, and office policies.
                 </p>
               </div>
+
+              {personalNotices.length > 0 && (
+                <section className="panel" style={{ marginBottom: '18px' }}>
+                  <div className="panel-header">
+                    <div>
+                      <h2>My Appreciation &amp; Warning Notices ({personalNotices.length})</h2>
+                    </div>
+                  </div>
+                  <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {personalNotices.map(n => {
+                      const isApp = n.noticeType === 'appreciation';
+                      return (
+                        <div
+                          key={n.id}
+                          style={{
+                            padding: '14px',
+                            background: isApp ? '#f0fdf4' : '#fef2f2',
+                            borderRadius: '10px',
+                            border: `1px solid ${isApp ? '#bbf7d0' : '#fecaca'}`,
+                            borderLeft: `4px solid ${isApp ? '#059669' : '#dc2626'}`,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                            <strong style={{ fontSize: '14px', color: '#0f172a' }}>{n.subject}</strong>
+                            <span
+                              style={{
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                padding: '2px 8px',
+                                borderRadius: '999px',
+                                background: isApp ? '#dcfce7' : '#fee2e2',
+                                color: isApp ? '#166534' : '#991b1b',
+                              }}
+                            >
+                              {isApp ? 'Appreciation Notice' : 'Warning Notice'}
+                            </span>
+                          </div>
+                          <p style={{ margin: '0 0 8px', fontSize: '13px', color: '#334155', whiteSpace: 'pre-wrap' }}>
+                            {n.message}
+                          </p>
+                          <div style={{ fontSize: '11.5px', color: '#64748b', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                            <span>Issued by {n.issuedByName}</span>
+                            <span>
+                              {new Date(n.createdAt).toLocaleString('en-GB', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
 
               <section className="panel">
                 <div className="panel-header">

@@ -4,6 +4,14 @@ import { employees, leaveBalances, leaveRequests, leaveTypes } from '@/db/schema
 import { and, eq } from 'drizzle-orm';
 import { requireAuth } from '@/app/lib/auth/guard';
 import { approversFor, getOrCreateBalance } from '@/app/lib/leave/helpers';
+import { getRuntimeEnv } from '@/app/lib/runtime';
+import {
+  buildNotificationEmailHtml,
+  dispatchNotification,
+  getCompanyNotificationSettings,
+  resolveEmployeeContact,
+  type NotificationRuntime,
+} from '@/app/lib/notifications/service';
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireAuth(req);
@@ -196,6 +204,39 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       .where(and(eq(leaveRequests.id, id), eq(leaveRequests.status, 'pending')));
     if (!(updated as { affectedRows?: number }).affectedRows) {
       return NextResponse.json({ error: 'The request changed. Refresh and retry.' }, { status: 409 });
+    }
+  }
+
+  if (reviewedStatus === 'approved' || reviewedStatus === 'rejected') {
+    try {
+      const runtime = getRuntimeEnv() as unknown as NotificationRuntime;
+      const contact = await resolveEmployeeContact(runtime.DB, request.employeeId);
+      if (contact) {
+        const settings = await getCompanyNotificationSettings(runtime.DB, contact.companyId);
+        const approved = reviewedStatus === 'approved';
+        const title = approved ? 'Leave Request Approved' : 'Leave Request Rejected';
+        const dateRange = request.endsOn && request.endsOn !== request.startsOn
+          ? `${request.startsOn} to ${request.endsOn}`
+          : request.startsOn;
+        const bodyText = `Your ${request.leaveType || 'leave'} request for ${dateRange} has been ${reviewedStatus} by ${user.email}.`;
+        await dispatchNotification(runtime, {
+          companyId: contact.companyId,
+          userId: contact.userId,
+          employeeId: contact.id,
+          kind: approved ? 'leave_approved' : 'leave_rejected',
+          severity: approved ? 'success' : 'danger',
+          title,
+          body: bodyText,
+          actionPath: '/portal',
+          emailTo: contact.email,
+          emailSubject: title,
+          emailHtml: buildNotificationEmailHtml(title, bodyText, approved ? 'Approved' : 'Rejected', approved ? '#059669' : '#dc2626'),
+          sendEmail: settings.leaveStatusEmailEnabled,
+          dedupKey: `leave_status:${id}:${reviewedStatus}`,
+        });
+      }
+    } catch {
+      // Never fail leave review response if notification/email fails
     }
   }
 

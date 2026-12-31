@@ -1,9 +1,9 @@
-import type { DbClient } from '@/db';
 import { getRuntimeEnv } from '@/app/lib/runtime';
 import { NextResponse } from 'next/server';
 import { requireAuthD1 } from '@/app/lib/auth/d1-guard';
+import { notifyHolidayIfTomorrow, type NotificationRuntime } from '@/app/lib/notifications/service';
 
-const runtime = getRuntimeEnv() as unknown as { DB: DbClient };
+const runtime = getRuntimeEnv() as unknown as NotificationRuntime;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isAdmin = (role: string) => role === 'super_admin' || role === 'company_admin';
 
@@ -74,7 +74,84 @@ export async function POST(request: Request) {
   ).bind(companyId, name, startsOn, endsOn, isPaid ? 1 : 0, decidedBy).run();
   const id = Number(res.meta?.last_row_id);
 
-  return NextResponse.json({ success: true, id, holiday: { id, companyId, name, startsOn, endsOn, isPaid, decidedBy } });
+  let notificationResult: { triggered: boolean; sent: number; emailsSent: number; skippedDuplicates: number } | null = null;
+  try {
+    notificationResult = await notifyHolidayIfTomorrow(runtime, {
+      id,
+      companyId,
+      name,
+      startsOn,
+      endsOn,
+      isPaid,
+    });
+  } catch {
+    // Non-fatal: holiday creation succeeds even if notification/email fails
+  }
+
+  return NextResponse.json({
+    success: true,
+    id,
+    holiday: { id, companyId, name, startsOn, endsOn, isPaid, decidedBy },
+    notifications: notificationResult,
+  });
+}
+
+export async function PATCH(request: Request) {
+  const auth = await requireAuthD1(request);
+  if (!auth.ok) return auth.response;
+  if (!isAdmin(auth.user.role)) return NextResponse.json({ error: 'Only HR administrators can update holidays.' }, { status: 403 });
+
+  const b = (await request.json().catch(() => ({}))) as {
+    id?: unknown; name?: string; startsOn?: string; endsOn?: string; isPaid?: boolean; decidedBy?: string;
+  };
+  const id = Number(b.id);
+  if (!Number.isInteger(id) || id < 1) return NextResponse.json({ error: 'Missing holiday id.' }, { status: 400 });
+
+  const existing = await runtime.DB.prepare(
+    'SELECT id, company_id, name, starts_on, ends_on, is_paid, decided_by FROM holidays WHERE id = ?',
+  ).bind(id).first<Record<string, unknown>>();
+  if (!existing) return NextResponse.json({ error: 'Holiday not found.' }, { status: 404 });
+
+  const existingCompanyId = existing.company_id == null ? null : Number(existing.company_id);
+  if (auth.user.role !== 'super_admin' && (existingCompanyId == null || existingCompanyId !== auth.scope)) {
+    return NextResponse.json({ error: 'You can only update your own company\'s holidays.' }, { status: 403 });
+  }
+
+  const name = b.name !== undefined ? String(b.name).trim().slice(0, 120) : String(existing.name);
+  const startsOn = b.startsOn !== undefined ? String(b.startsOn) : String(existing.starts_on);
+  const endsOn = b.endsOn !== undefined ? (String(b.endsOn) || startsOn) : String(existing.ends_on || startsOn);
+  if (!name || !DATE_RE.test(startsOn) || !DATE_RE.test(endsOn)) {
+    return NextResponse.json({ error: 'Enter a name and valid dates.' }, { status: 400 });
+  }
+  if (endsOn < startsOn) return NextResponse.json({ error: 'The end date must be on or after the start date.' }, { status: 400 });
+
+  const isPaid = b.isPaid !== undefined ? Boolean(b.isPaid) : Boolean(Number(existing.is_paid ?? 1));
+  const decidedBy = b.decidedBy !== undefined ? String(b.decidedBy).trim().slice(0, 120) : String(existing.decided_by || auth.user.email);
+
+  await runtime.DB.prepare(
+    'UPDATE holidays SET name = ?, starts_on = ?, ends_on = ?, is_paid = ?, decided_by = ? WHERE id = ?',
+  ).bind(name, startsOn, endsOn, isPaid ? 1 : 0, decidedBy, id).run();
+
+  let notificationResult: { triggered: boolean; sent: number; emailsSent: number; skippedDuplicates: number } | null = null;
+  try {
+    notificationResult = await notifyHolidayIfTomorrow(runtime, {
+      id,
+      companyId: existingCompanyId,
+      name,
+      startsOn,
+      endsOn,
+      isPaid,
+    });
+  } catch {
+    // Non-fatal
+  }
+
+  return NextResponse.json({
+    success: true,
+    id,
+    holiday: { id, companyId: existingCompanyId, name, startsOn, endsOn, isPaid, decidedBy },
+    notifications: notificationResult,
+  });
 }
 
 export async function DELETE(request: Request) {
