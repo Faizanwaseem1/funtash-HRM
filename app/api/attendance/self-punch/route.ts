@@ -3,6 +3,7 @@ import type { DbClient } from '@/db';
 import { getRuntimeEnv } from '@/app/lib/runtime';
 import { requireAuth } from '@/app/lib/auth/guard';
 import { loadCompanyEntitlement } from '@/app/lib/saas/plans';
+import { loadPayrollPolicies } from '@/app/lib/payroll/policy';
 import {
   GEO_MESSAGES,
   OFFICE_RADIUS_METERS,
@@ -62,17 +63,16 @@ async function requireStarterEmployee(request: Request, skipCsrf: boolean) {
 }
 
 async function loadShiftLabel(employeeId: number, companyId: number): Promise<string> {
-  const emp = await runtime.DB.prepare('SELECT shift_start, shift_end FROM employees WHERE id = ?')
-    .bind(employeeId)
-    .first<{ shift_start: string | null; shift_end: string | null }>()
-    .catch(() => null);
-  const rule = await runtime.DB.prepare('SELECT work_start, work_end FROM company_rules WHERE company_id = ? LIMIT 1')
-    .bind(companyId)
-    .first<{ work_start: string | null; work_end: string | null }>()
-    .catch(() => null);
-
-  const start = emp?.shift_start || rule?.work_start || '09:00';
-  const end = emp?.shift_end || rule?.work_end || '18:00';
+  const [emp, policies] = await Promise.all([
+    runtime.DB.prepare('SELECT shift_start, shift_end FROM employees WHERE id = ?')
+      .bind(employeeId)
+      .first<{ shift_start: string | null; shift_end: string | null }>()
+      .catch(() => null),
+    loadPayrollPolicies(runtime.DB, [companyId]).catch(() => new Map()),
+  ]);
+  const policy = policies.get(companyId);
+  const start = emp?.shift_start || policy?.shiftStart || '09:00';
+  const end = emp?.shift_end || policy?.shiftEnd || '18:00';
   return `${fmt12h(start)} – ${fmt12h(end)}`;
 }
 

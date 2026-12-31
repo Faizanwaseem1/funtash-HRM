@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Employee, DesignationItem } from '@/app/types/hrm';
 import { DEPARTMENT_DESIGNATIONS } from '@/app/types/hrm';
 import { NATIONAL_ID_CONFIGS, detectNationalIdCountry, getNationalIdConfig } from '@/app/lib/employees/national-id';
+import { fmtShift12h, type CompanyShift } from '@/app/lib/attendance/shifts';
 
 /* ============================================================
    Constraint helpers — mirrored verbatim from EmployeeForm.tsx
@@ -119,6 +120,7 @@ export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = t
   const [companyOptions, setCompanyOptions] = useState<string[]>([]);
   const [companyList, setCompanyList] = useState<{ id: number; name: string }[]>([]);
   const [branchOptions, setBranchOptions] = useState<string[]>([]);
+  const [shiftOptions, setShiftOptions] = useState<CompanyShift[]>([]);
   const [liveDesignations, setLiveDesignations] = useState<DesignationItem[]>([]);
   // Profile photo: current URL, a new data URL, or '' (removed).
   const [photo, setPhoto] = useState<string>(employee?.photoUrl || '');
@@ -252,7 +254,7 @@ export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = t
   );
 
   useEffect(() => {
-    if (!selectedCompanyId) { setBranchOptions([]); return; }
+    if (!selectedCompanyId) { setBranchOptions([]); setShiftOptions([]); return; }
     fetch(`/api/companies/branches?companyId=${selectedCompanyId}`, { cache: 'no-store' })
       .then(res => (res.ok ? (res.json() as Promise<{ branches?: { name: string }[] }>) : { branches: [] }))
       .then(data => {
@@ -260,6 +262,10 @@ export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = t
         setBranchOptions(Array.from(new Set(names)));
       })
       .catch(() => setBranchOptions([]));
+    fetch(`/api/companies/shifts?companyId=${selectedCompanyId}`, { cache: 'no-store' })
+      .then(res => (res.ok ? (res.json() as Promise<{ shifts?: CompanyShift[] }>) : { shifts: [] }))
+      .then(data => setShiftOptions(Array.isArray(data.shifts) ? data.shifts : []))
+      .catch(() => setShiftOptions([]));
   }, [selectedCompanyId]);
 
   // Company-scoped designations — identical logic to EmployeeForm
@@ -805,6 +811,38 @@ export function EmployeeEditModal({ employee, onClose, onSaved, hasDocuments = t
             )}
 
             <Field label="Assigned Shift (Optional Override)">
+              {shiftOptions.length > 0 && (
+                <select
+                  aria-label="Select shift preset"
+                  value={
+                    !form.shiftStart && !form.shiftEnd
+                      ? ''
+                      : shiftOptions.find(s => s.start === form.shiftStart && s.end === form.shiftEnd)?.id ?? '__custom__'
+                  }
+                  onChange={e => {
+                    const val = e.target.value;
+                    if (!val) {
+                      setForm((f: any) => ({ ...f, shiftStart: '', shiftEnd: '' }));
+                      return;
+                    }
+                    if (val === '__custom__') return;
+                    const found = shiftOptions.find(s => s.id === val);
+                    if (found) setForm((f: any) => ({ ...f, shiftStart: found.start, shiftEnd: found.end }));
+                  }}
+                  style={{ ...inputStyle, marginBottom: 8 }}
+                >
+                  <option value="">Company default (no override)</option>
+                  {shiftOptions.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({fmtShift12h(s.start)} – {fmtShift12h(s.end)})
+                    </option>
+                  ))}
+                  {(form.shiftStart || form.shiftEnd) &&
+                    !shiftOptions.some(s => s.start === form.shiftStart && s.end === form.shiftEnd) && (
+                      <option value="__custom__">Custom timing</option>
+                    )}
+                </select>
+              )}
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input
                   type="time"

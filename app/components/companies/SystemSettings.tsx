@@ -7,6 +7,7 @@ import { SenderSettings } from '@/app/components/reports/SenderSettings';
 import { useConfirm } from '@/app/components/common/ui-kit';
 import { GEO_MESSAGES, MAX_SETUP_ACCURACY_METERS, OFFICE_RADIUS_METERS } from '@/app/lib/attendance/geolocation';
 import { parseCoordinates, type ParseCoordinatesResult } from '@/app/lib/attendance/parse-coordinates';
+import { fmtShift12h, type CompanyShift } from '@/app/lib/attendance/shifts';
 
 type OfficeLocation = {
   id: number;
@@ -75,6 +76,13 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
   const [mapsSubmitError, setMapsSubmitError] = useState('');
   const mapsTriggerRef = useRef<HTMLButtonElement>(null);
   const mapsInputRef = useRef<HTMLInputElement>(null);
+  const [shifts, setShifts] = useState<CompanyShift[]>([]);
+  const [shiftsLoading, setShiftsLoading] = useState(false);
+  const [shiftsBusy, setShiftsBusy] = useState(false);
+  const [shiftsError, setShiftsError] = useState('');
+  const [newShiftName, setNewShiftName] = useState('');
+  const [newShiftStart, setNewShiftStart] = useState('09:00');
+  const [newShiftEnd, setNewShiftEnd] = useState('18:00');
   const [confirm, confirmNode] = useConfirm();
 
   const load = useCallback(async () => {
@@ -121,6 +129,14 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
         .then(d => setOfficeLoc(d.location ?? null))
         .catch(() => setOfficeLoc(null))
         .finally(() => setOfficeLocLoading(false));
+
+      setShiftsError('');
+      setShiftsLoading(true);
+      fetch(`/api/companies/shifts?companyId=${company.id}`, { cache: 'no-store' })
+        .then(r => (r.ok ? (r.json() as Promise<{ shifts?: CompanyShift[] }>) : { shifts: [] }))
+        .then(d => setShifts(Array.isArray(d.shifts) ? d.shifts : []))
+        .catch(() => setShifts([]))
+        .finally(() => setShiftsLoading(false));
     }
   }, [company]);
 
@@ -387,6 +403,51 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
   const googleMapsOpenUrl = companyAddressQuery
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(companyAddressQuery)}`
     : 'https://www.google.com/maps';
+
+  const saveCompanyShifts = async (nextShifts: CompanyShift[], successMsg: string) => {
+    if (!canEdit || shiftsBusy) return false;
+    setShiftsBusy(true);
+    setShiftsError('');
+    try {
+      const res = await apiFetch('/api/companies/shifts', {
+        method: 'PUT',
+        body: JSON.stringify({ companyId: company.id, shifts: nextShifts }),
+      });
+      const data = await readJson(res);
+      if (!res.ok) throw new Error(data.error || 'Could not save shifts.');
+      setShifts(Array.isArray(data.shifts) ? (data.shifts as CompanyShift[]) : nextShifts);
+      flash(successMsg);
+      return true;
+    } catch (err) {
+      setShiftsError((err as Error).message || 'Could not save shifts.');
+      return false;
+    } finally {
+      setShiftsBusy(false);
+    }
+  };
+
+  const handleAddShift = async (e: FormEvent) => {
+    e.preventDefault();
+    const name = newShiftName.trim();
+    if (!name) {
+      setShiftsError('Enter a shift name (for example: Morning or Evening).');
+      return;
+    }
+    const nextShifts: CompanyShift[] = [
+      ...shifts,
+      { id: `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'shift'}-${Date.now()}`, name, start: newShiftStart, end: newShiftEnd },
+    ];
+    const ok = await saveCompanyShifts(nextShifts, `Shift "${name}" added for ${company.name}.`);
+    if (ok) {
+      setNewShiftName('');
+    }
+  };
+
+  const handleRemoveShift = async (id: string) => {
+    const target = shifts.find(s => s.id === id);
+    const nextShifts = shifts.filter(s => s.id !== id);
+    await saveCompanyShifts(nextShifts, `Shift "${target?.name || 'Shift'}" removed.`);
+  };
 
   return (
     <div style={{ display: 'grid', gap: 18 }}>
@@ -683,6 +744,110 @@ export function SystemSettings({ flash, onChanged }: { flash: (s: string) => voi
             </div>
           </div>
         </div>
+      )}
+
+      {canEdit && (
+        <section className="panel" style={{ padding: '22px 24px', borderRadius: 16 }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>Work shifts (optional)</h3>
+            <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
+              Add multiple shifts (such as Morning, Evening, or Night) with their own timings. You can assign a shift when adding or editing an employee.
+            </p>
+          </div>
+
+          {shiftsError && (
+            <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 12.5 }}>
+              {shiftsError}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleAddShift}
+            style={{
+              marginTop: 14,
+              display: 'grid',
+              gridTemplateColumns: 'minmax(160px, 1.5fr) minmax(120px, 1fr) minmax(120px, 1fr) auto',
+              gap: 10,
+              alignItems: 'end',
+            }}
+          >
+            <label className="field" style={{ margin: 0 }}>
+              <span>Shift name</span>
+              <input
+                type="text"
+                maxLength={60}
+                placeholder="e.g. Morning, Evening"
+                value={newShiftName}
+                onChange={e => setNewShiftName(e.target.value)}
+                disabled={shiftsBusy}
+              />
+            </label>
+            <label className="field" style={{ margin: 0 }}>
+              <span>Start time</span>
+              <input
+                type="time"
+                value={newShiftStart}
+                onChange={e => setNewShiftStart(e.target.value)}
+                disabled={shiftsBusy}
+              />
+            </label>
+            <label className="field" style={{ margin: 0 }}>
+              <span>End time</span>
+              <input
+                type="time"
+                value={newShiftEnd}
+                onChange={e => setNewShiftEnd(e.target.value)}
+                disabled={shiftsBusy}
+              />
+            </label>
+            <button type="submit" className="primary-btn" disabled={shiftsBusy}>
+              {shiftsBusy ? 'Saving…' : 'Add shift'}
+            </button>
+          </form>
+
+          <div style={{ marginTop: 14, display: 'grid', gap: 8 }}>
+            {shiftsLoading ? (
+              <span style={{ fontSize: 12.5, color: '#64748b' }}>Loading shifts…</span>
+            ) : shifts.length === 0 ? (
+              <div style={{ padding: '12px 14px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12.5, color: '#64748b' }}>
+                No extra shifts added yet. Employees use the company default timing unless assigned a custom shift.
+              </div>
+            ) : (
+              shifts.map(s => (
+                <div
+                  key={s.id}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    background: '#f8fafc',
+                    border: '1px solid #e2e8f0',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div>
+                    <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{s.name}</strong>
+                    <span style={{ marginLeft: 10, fontSize: 12.5, color: '#475569' }}>
+                      {fmtShift12h(s.start)} – {fmtShift12h(s.end)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    style={{ color: '#b91c1c' }}
+                    disabled={shiftsBusy}
+                    onClick={() => handleRemoveShift(s.id)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
       )}
 
       {canEdit && (

@@ -233,11 +233,12 @@ export async function buildDailyAttendance(
   // 1) Employees
   const employees: {
     id: number; employee_code: string; full_name: string; company_id: number | null; company: string | null;
-    designation: string | null; joined_at: string | null;
+    designation: string | null; joined_at: string | null; shift_start: string | null; shift_end: string | null;
   }[] = [];
   for (const part of chunks(ids, CHUNK)) {
     const r = await db.prepare(
-      `SELECT e.id, e.employee_code, e.full_name, e.company_id, e.joined_at, c.name AS company, ds.name AS designation
+      `SELECT e.id, e.employee_code, e.full_name, e.company_id, e.joined_at, e.shift_start, e.shift_end,
+              c.name AS company, ds.name AS designation
          FROM employees e
          LEFT JOIN companies c ON c.id = e.company_id
          LEFT JOIN designations ds ON ds.id = e.designation_id
@@ -330,7 +331,12 @@ export async function buildDailyAttendance(
   return employees.map(emp => {
     const companyId = emp.company_id == null ? null : Number(emp.company_id);
     const weekendDays = (companyId && rules.weekend.get(companyId)) || [6, 0];
-    const policy = (companyId == null ? undefined : policies.get(companyId)) ?? { ...DEFAULT_PAYROLL_POLICY, graceMinutes: globalGrace };
+    const basePolicy = (companyId == null ? undefined : policies.get(companyId)) ?? { ...DEFAULT_PAYROLL_POLICY, graceMinutes: globalGrace };
+    const policy: PayrollPolicy = {
+      ...basePolicy,
+      shiftStart: emp.shift_start && TIME_RE.test(emp.shift_start) ? emp.shift_start : basePolicy.shiftStart,
+      shiftEnd: emp.shift_end && TIME_RE.test(emp.shift_end) ? emp.shift_end : basePolicy.shiftEnd,
+    };
     const halfDayCutoff = hhmmToMin(policy.halfDayCutoff) ?? 13 * 60;
     const byDay = punchesByShiftDay(punchesByEmp.get(emp.id) ?? [], policy);
     const typed = Array.from(byDay.values()).flat();

@@ -292,40 +292,77 @@ export async function POST(request: Request) {
     const managerId = Number(data.reportingManagerId);
     const reportingManagerId = Number.isInteger(managerId) && managerId > 0 ? managerId : null;
 
-    const inserted = await runtime.DB.prepare(`
-      INSERT INTO employees (
-        employee_code, company_id, designation_id, department, branch, reporting_manager_id,
-        full_name, father_name, cnic, date_of_birth, marital_status, gender, nationality, blood_group,
-        address, permanent_address,
-        personal_email, business_email, working_email,
-        phone, whatsapp, whatsapp_verified, teams_id,
-        highest_degree, education_verified, nadra_verified,
-        bank_name, bank_account_title, bank_account_number, bank_branch,
-        emergency_name, emergency_relation, emergency_phone, emergency_whatsapp,
-        cnic_doc, education_doc, experience_doc,
-        employment_category, joined_at, probation_end_date, confirmation_date, shift_start, shift_end,
-        status, created_at
-      ) VALUES (
-        ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?,?,?, ?,?
-      )
-    `).bind(
-      employeeCode, companyId, designationId, data.department || null, data.branch || null, reportingManagerId,
-      data.name, data.fatherName, data.cnic, data.dob, data.maritalStatus || null, data.gender || null, data.nationality || null, data.bloodGroup || null,
-      data.address, data.permanentAddress || null,
-      data.workingEmail, data.workingEmail, data.workingEmail,
-      phoneDigits, whatsappDigits || null,
-      data.whatsappVerified === 'Verified' ? 1 : 0, data.teamsId || null,
-      data.highestDegree || null,
-      data.educationVerified === 'Verified' ? 1 : 0, 0,
-      bankName, bankAccountTitle, bankAccountNumber, bankBranch,
-      data.emergencyContact?.name || '',
-      data.emergencyContact?.relation || '',
-      emergencyPhoneDigits, emergencyWhatsappDigits || null,
-      cnicDocKey || null, educationDocKey || null, experienceDocKey || null,
-      data.category || 'Permanent', today, data.probationEndDate || null, data.confirmationDate || null,
-      data.shiftStart || null, data.shiftEnd || null,
-      initialStatus, now
-    ).run();
+    let inserted;
+    try {
+      inserted = await runtime.DB.prepare(`
+        INSERT INTO employees (
+          employee_code, company_id, designation_id, department, branch, reporting_manager_id,
+          full_name, father_name, cnic, date_of_birth, marital_status, gender, nationality, blood_group,
+          address, permanent_address,
+          personal_email, business_email, working_email,
+          phone, whatsapp, whatsapp_verified, teams_id,
+          highest_degree, education_verified, nadra_verified,
+          bank_name, bank_account_title, bank_account_number, bank_branch,
+          emergency_name, emergency_relation, emergency_phone, emergency_whatsapp,
+          cnic_doc, education_doc, experience_doc,
+          employment_category, joined_at, probation_end_date, confirmation_date, shift_start, shift_end,
+          status, created_at
+        ) VALUES (
+          ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?,?,?, ?,?
+        )
+      `).bind(
+        employeeCode, companyId, designationId, data.department || null, data.branch || null, reportingManagerId,
+        data.name, data.fatherName, data.cnic, data.dob, data.maritalStatus || null, data.gender || null, data.nationality || null, data.bloodGroup || null,
+        data.address, data.permanentAddress || null,
+        data.workingEmail, data.workingEmail, data.workingEmail,
+        phoneDigits, whatsappDigits || null,
+        data.whatsappVerified === 'Verified' ? 1 : 0, data.teamsId || null,
+        data.highestDegree || null,
+        data.educationVerified === 'Verified' ? 1 : 0, 0,
+        bankName, bankAccountTitle, bankAccountNumber, bankBranch,
+        data.emergencyContact?.name || '',
+        data.emergencyContact?.relation || '',
+        emergencyPhoneDigits, emergencyWhatsappDigits || null,
+        cnicDocKey || null, educationDocKey || null, experienceDocKey || null,
+        data.category || 'Permanent', today, data.probationEndDate || null, data.confirmationDate || null,
+        data.shiftStart || null, data.shiftEnd || null,
+        initialStatus, now
+      ).run();
+    } catch (insertErr: any) {
+      if (!/Unknown column 'bank_/i.test(String(insertErr?.message || insertErr))) throw insertErr;
+      inserted = await runtime.DB.prepare(`
+        INSERT INTO employees (
+          employee_code, company_id, designation_id, department, branch, reporting_manager_id,
+          full_name, father_name, cnic, date_of_birth, marital_status, gender, nationality, blood_group,
+          address, permanent_address,
+          personal_email, business_email, working_email,
+          phone, whatsapp, whatsapp_verified, teams_id,
+          highest_degree, education_verified, nadra_verified,
+          emergency_name, emergency_relation, emergency_phone, emergency_whatsapp,
+          cnic_doc, education_doc, experience_doc,
+          employment_category, joined_at, probation_end_date, confirmation_date, shift_start, shift_end,
+          status, created_at
+        ) VALUES (
+          ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?, ?,?,?, ?,?,?,?,?,?, ?,?
+        )
+      `).bind(
+        employeeCode, companyId, designationId, data.department || null, data.branch || null, reportingManagerId,
+        data.name, data.fatherName, data.cnic, data.dob, data.maritalStatus || null, data.gender || null, data.nationality || null, data.bloodGroup || null,
+        data.address, data.permanentAddress || null,
+        data.workingEmail, data.workingEmail, data.workingEmail,
+        phoneDigits, whatsappDigits || null,
+        data.whatsappVerified === 'Verified' ? 1 : 0, data.teamsId || null,
+        data.highestDegree || null,
+        data.educationVerified === 'Verified' ? 1 : 0, 0,
+        data.emergencyContact?.name || '',
+        data.emergencyContact?.relation || '',
+        emergencyPhoneDigits, emergencyWhatsappDigits || null,
+        cnicDocKey || null, educationDocKey || null, experienceDocKey || null,
+        data.category || 'Permanent', today, data.probationEndDate || null, data.confirmationDate || null,
+        data.shiftStart || null, data.shiftEnd || null,
+        initialStatus, now
+      ).run();
+    }
 
     // Optional profile photo (never blocks registration).
     const photo = validPhoto(data.photo);
@@ -454,50 +491,7 @@ export async function PUT(request: Request) {
     const managerRaw = body.reportingManagerId !== undefined ? Number(body.reportingManagerId) : existing.reporting_manager_id;
     const nextManagerId = Number.isInteger(Number(managerRaw)) && Number(managerRaw) > 0 && Number(managerRaw) !== id ? Number(managerRaw) : null;
 
-    await runtime.DB.prepare(`
-      UPDATE employees SET
-        full_name = ?,
-        father_name = ?,
-        cnic = ?,
-        date_of_birth = ?,
-        marital_status = ?,
-        gender = ?,
-        nationality = ?,
-        blood_group = ?,
-        address = ?,
-        permanent_address = ?,
-        working_email = ?,
-        business_email = ?,
-        personal_email = ?,
-        phone = ?,
-        whatsapp = ?,
-        whatsapp_verified = ?,
-        teams_id = ?,
-        highest_degree = ?,
-        education_verified = ?,
-        nadra_verified = ?,
-        emergency_name = ?,
-        emergency_relation = ?,
-        emergency_phone = ?,
-        emergency_whatsapp = ?,
-        company_id = ?,
-        designation_id = ?,
-        department = ?,
-        branch = ?,
-        reporting_manager_id = ?,
-        employment_category = ?,
-        joined_at = ?,
-        probation_end_date = ?,
-        confirmation_date = ?,
-        shift_start = ?,
-        shift_end = ?,
-        bank_name = ?,
-        bank_account_title = ?,
-        bank_account_number = ?,
-        bank_branch = ?,
-        status = ?
-      WHERE id = ?
-    `).bind(
+    const baseUpdateArgs = [
       body.name ?? existing.full_name,
       body.fatherName ?? existing.father_name,
       body.cnic ?? existing.cnic,
@@ -533,13 +527,47 @@ export async function PUT(request: Request) {
       body.confirmationDate !== undefined ? (body.confirmationDate || null) : (existing.confirmation_date ?? null),
       body.shiftStart !== undefined ? (body.shiftStart || null) : (existing.shift_start ?? null),
       body.shiftEnd !== undefined ? (body.shiftEnd || null) : (existing.shift_end ?? null),
-      body.bankName !== undefined ? (String(body.bankName).trim().slice(0, 120) || null) : (existing.bank_name ?? null),
-      body.bankAccountTitle !== undefined ? (String(body.bankAccountTitle).trim().slice(0, 191) || null) : (existing.bank_account_title ?? null),
-      body.bankAccountNumber !== undefined ? (String(body.bankAccountNumber).trim().slice(0, 64) || null) : (existing.bank_account_number ?? null),
-      body.bankBranch !== undefined ? (String(body.bankBranch).trim().slice(0, 128) || null) : (existing.bank_branch ?? null),
-      newStatus,
-      id
-    ).run();
+    ];
+
+    try {
+      await runtime.DB.prepare(`
+        UPDATE employees SET
+          full_name = ?, father_name = ?, cnic = ?, date_of_birth = ?, marital_status = ?,
+          gender = ?, nationality = ?, blood_group = ?, address = ?, permanent_address = ?,
+          working_email = ?, business_email = ?, personal_email = ?, phone = ?, whatsapp = ?,
+          whatsapp_verified = ?, teams_id = ?, highest_degree = ?, education_verified = ?, nadra_verified = ?,
+          emergency_name = ?, emergency_relation = ?, emergency_phone = ?, emergency_whatsapp = ?,
+          company_id = ?, designation_id = ?, department = ?, branch = ?, reporting_manager_id = ?,
+          employment_category = ?, joined_at = ?, probation_end_date = ?, confirmation_date = ?,
+          shift_start = ?, shift_end = ?,
+          bank_name = ?, bank_account_title = ?, bank_account_number = ?, bank_branch = ?,
+          status = ?
+        WHERE id = ?
+      `).bind(
+        ...baseUpdateArgs,
+        body.bankName !== undefined ? (String(body.bankName).trim().slice(0, 120) || null) : (existing.bank_name ?? null),
+        body.bankAccountTitle !== undefined ? (String(body.bankAccountTitle).trim().slice(0, 191) || null) : (existing.bank_account_title ?? null),
+        body.bankAccountNumber !== undefined ? (String(body.bankAccountNumber).trim().slice(0, 64) || null) : (existing.bank_account_number ?? null),
+        body.bankBranch !== undefined ? (String(body.bankBranch).trim().slice(0, 128) || null) : (existing.bank_branch ?? null),
+        newStatus,
+        id,
+      ).run();
+    } catch (updateErr: any) {
+      if (!/Unknown column 'bank_/i.test(String(updateErr?.message || updateErr))) throw updateErr;
+      await runtime.DB.prepare(`
+        UPDATE employees SET
+          full_name = ?, father_name = ?, cnic = ?, date_of_birth = ?, marital_status = ?,
+          gender = ?, nationality = ?, blood_group = ?, address = ?, permanent_address = ?,
+          working_email = ?, business_email = ?, personal_email = ?, phone = ?, whatsapp = ?,
+          whatsapp_verified = ?, teams_id = ?, highest_degree = ?, education_verified = ?, nadra_verified = ?,
+          emergency_name = ?, emergency_relation = ?, emergency_phone = ?, emergency_whatsapp = ?,
+          company_id = ?, designation_id = ?, department = ?, branch = ?, reporting_manager_id = ?,
+          employment_category = ?, joined_at = ?, probation_end_date = ?, confirmation_date = ?,
+          shift_start = ?, shift_end = ?,
+          status = ?
+        WHERE id = ?
+      `).bind(...baseUpdateArgs, newStatus, id).run();
+    }
 
     // Employee Portal login follows the employee's status (admin logins are not touched).
     if (newStatus !== prevStatus) {

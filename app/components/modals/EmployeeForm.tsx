@@ -6,6 +6,7 @@ import { DEPARTMENT_DESIGNATIONS } from '@/app/types/hrm';
 import { PhotoPicker } from '@/app/components/common/PhotoPicker';
 import { DOC_KINDS, MAX_DOC_LABEL, tooLargeFiles } from '@/app/lib/employees/document-kinds';
 import { NATIONAL_ID_CONFIGS, getNationalIdConfig } from '@/app/lib/employees/national-id';
+import { fmtShift12h, type CompanyShift } from '@/app/lib/attendance/shifts';
 
 function designationLabel(d: any): string {
   return d?.title ?? d?.name ?? '';
@@ -101,6 +102,7 @@ export function EmployeeForm({
   const [companyOptions, setCompanyOptions] = useState<string[]>(['Funtash Technologies', 'Grape Technologies']);
   const [companyList, setCompanyList] = useState<{ id: number; name: string }[]>([]);
   const [branchOptions, setBranchOptions] = useState<string[]>([]);
+  const [shiftOptions, setShiftOptions] = useState<CompanyShift[]>([]);
   // Step 3: error for a file refused for size, shown under that document.
   const [docError, setDocError] = useState<{ kind: string; msg: string } | null>(null);
 
@@ -130,7 +132,7 @@ export function EmployeeForm({
   );
 
   useEffect(() => {
-    if (!selectedCompanyId) { setBranchOptions([]); return; }
+    if (!selectedCompanyId) { setBranchOptions([]); setShiftOptions([]); return; }
     fetch(`/api/companies/branches?companyId=${selectedCompanyId}`, { cache: 'no-store' })
       .then(res => (res.ok ? (res.json() as Promise<{ branches?: { name: string }[] }>) : { branches: [] }))
       .then(data => {
@@ -138,6 +140,10 @@ export function EmployeeForm({
         setBranchOptions(Array.from(new Set(names)));
       })
       .catch(() => setBranchOptions([]));
+    fetch(`/api/companies/shifts?companyId=${selectedCompanyId}`, { cache: 'no-store' })
+      .then(res => (res.ok ? (res.json() as Promise<{ shifts?: CompanyShift[] }>) : { shifts: [] }))
+      .then(data => setShiftOptions(Array.isArray(data.shifts) ? data.shifts : []))
+      .catch(() => setShiftOptions([]));
   }, [selectedCompanyId]);
 
   /* ⭐ Company-scoped designations. Strictly filtered by the selected company —
@@ -656,6 +662,38 @@ export function EmployeeForm({
 
           <label className="field">
             <span>Assigned Shift (Optional Override)</span>
+            {shiftOptions.length > 0 && (
+              <select
+                aria-label="Select shift preset"
+                value={
+                  !formData.shiftStart && !formData.shiftEnd
+                    ? ''
+                    : shiftOptions.find(s => s.start === formData.shiftStart && s.end === formData.shiftEnd)?.id ?? '__custom__'
+                }
+                onChange={e => {
+                  const val = e.target.value;
+                  if (!val) {
+                    setFormData({ ...formData, shiftStart: '', shiftEnd: '' });
+                    return;
+                  }
+                  if (val === '__custom__') return;
+                  const found = shiftOptions.find(s => s.id === val);
+                  if (found) setFormData({ ...formData, shiftStart: found.start, shiftEnd: found.end });
+                }}
+                style={{ marginBottom: 8 }}
+              >
+                <option value="">Company default (no override)</option>
+                {shiftOptions.map(s => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({fmtShift12h(s.start)} – {fmtShift12h(s.end)})
+                  </option>
+                ))}
+                {(formData.shiftStart || formData.shiftEnd) &&
+                  !shiftOptions.some(s => s.start === formData.shiftStart && s.end === formData.shiftEnd) && (
+                    <option value="__custom__">Custom timing</option>
+                  )}
+              </select>
+            )}
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <input
                 type="time"
